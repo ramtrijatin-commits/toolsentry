@@ -1,0 +1,63 @@
+{
+  "name": "oss-launch-chassis",
+  "version": "1.0.0",
+  "description": "An open-core launch chassis: Hono API + Commander CLI + Drizzle/node:sqlite, with strict src/ (AGPLv3) vs ee/ (commercial) isolation.",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "author": "",
+  "bin": {
+    "chassis": "./dist/cli/index.js"
+  },
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=26.11.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/cli/index.ts start",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/cli/index.js start",
+    "doctor": "tsx src/cli/index.ts doctor"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ramtrijatin-commits/oss-launch-chassis.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ramtrijatin-commits/oss-launch-chassis/issues"
+  },
+  "homepage": "https://github.com/ramtrijatin-commits/oss-launch-chassis#readme",
+  "keywords": [
+    "open-core",
+    "hono",
+    "drizzle",
+    "node-sqlite",
+    "cli",
+    "scaffold"
+  ],
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "commander": "^15.1.0",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "1.0.0-rc.6",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

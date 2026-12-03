@@ -1,0 +1,18 @@
+services:
+  chassis:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: oss-launch-chassis:local
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      DATA_DIR: "/data"
+      LOG_LEVEL: "info"
+    volumes:
+      - chassis-data:/data
+
+volumes:
+  chassis-data:

@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(npm test*)",
+      "Bash(npx vitest*)",
+      "Bash(npx tsc*)",
+      "Bash(docker compose*)",
+      "Bash(git status)",
+      "Bash(git diff*)"
+    ]
+  }
+}

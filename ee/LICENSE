@@ -1,0 +1,35 @@
+Commercial License Notice
+
+Copyright (c) 2026 the oss-launch-chassis maintainers. All rights reserved.
+
+This directory ("ee/", the "Enterprise Extensions") and all source code,
+object code, documentation, and other materials contained within it are
+proprietary and confidential. They are licensed, not sold, and are NOT
+distributed under the GNU Affero General Public License v3.0 that governs
+the `src/` directory of this repository.
+
+No Open Source License Granted
+
+Nothing in this directory is open source software. No rights are granted
+to copy, modify, merge, publish, distribute, sublicense, host as a
+service, or otherwise use any part of this directory except under the
+terms of a separate, signed commercial license agreement between you and
+the maintainers of oss-launch-chassis.
+
+Access Without a License
+
+If you are viewing this directory without having entered into such a
+commercial license agreement, you must not use, copy, retain, or
+distribute its contents, and you should contact the maintainers to obtain
+a license or to report how you obtained access.
+
+No Warranty
+
+Unless otherwise stated in a separate commercial agreement, this software
+is provided "AS IS", without warranty of any kind, express or implied,
+including but not limited to the warranties of merchantability, fitness
+for a particular purpose, and noninfringement. In no event shall the
+authors or copyright holders be liable for any claim, damages, or other
+liability arising from, out of, or in connection with this software.
+
+For licensing inquiries, contact the project maintainers.
