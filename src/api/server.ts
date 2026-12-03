@@ -67,7 +67,8 @@ export function createApp(options: CreateAppOptions = {}) {
       if (!parsed.success) {
         return c.json(
           {
-            error: 'Invalid request body: send { "config": <MCP config or tool JSON>, "name"?: string } or { "path": string }',
+            error:
+              'Invalid request body: send { "config": <MCP config or tool JSON>, "name"?: string } or { "path": string, "recursive"?: boolean, "maxDepth"?: number }',
             issues: z.treeifyError(parsed.error),
           },
           400,
@@ -78,7 +79,7 @@ export function createApp(options: CreateAppOptions = {}) {
       if ("path" in input) {
         const confined = confine(scanRoot, input.path);
         if (!confined) return c.json({ error: "path is outside the allowed SCAN_ROOT" }, 403);
-        input = { path: confined };
+        input = { ...input, path: confined };
       }
 
       try {

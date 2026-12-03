@@ -13,7 +13,7 @@
  *
  * Config files may be JSONC (comments + trailing commas), as VS Code allows.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 
@@ -82,35 +82,114 @@ export const INLINE_TOOLS_SERVER = "(tools)";
 // Public API
 // --------------------------------------------------------------------------
 
+/** Directories never descended into by a recursive scan. */
+export const SKIPPED_DIRS = new Set([
+  "node_modules", ".git", ".hg", ".svn", "dist", "build", "out", "coverage", "target", "vendor",
+  ".next", ".nuxt", ".turbo", ".cache", ".venv", "venv", "__pycache__", ".tox", ".gradle", ".idea",
+]);
+
 /**
- * Discover servers from a directory (well-known config paths) or a single
- * file (any supported shape). Unreadable / invalid files are reported in
- * `errors` rather than thrown, so one bad file never hides the others.
+ * In recursive mode, other JSON files whose name contains `mcp` or `tool(s)`
+ * are parsed too (e.g. saved `tools/list` dumps), and kept only if they
+ * actually contain servers or tools.
  */
-export function discover(targetPath: string): DiscoveredInventory {
+const CANDIDATE_FILE = /(^|[._-])(mcp|tools?)([._-]|$)/i;
+const MAX_CANDIDATE_BYTES = 5 * 1024 * 1024;
+
+export const DEFAULT_MAX_DEPTH = 8;
+const MAX_DIRECTORIES = 20_000;
+
+export interface DiscoverOptions {
+  /** Also search subdirectories (default: false). */
+  recursive?: boolean;
+  /** Maximum subdirectory depth when recursive (default: 8). */
+  maxDepth?: number;
+}
+
+/**
+ * Discover servers from a directory (well-known config paths, optionally
+ * recursively) or a single file (any supported shape). Unreadable or
+ * invalid files are reported in `errors` rather than thrown, so one bad
+ * file never hides the others.
+ */
+export function discover(targetPath: string, options: DiscoverOptions = {}): DiscoveredInventory {
   const target = resolve(targetPath);
   if (!existsSync(target)) {
     throw new Error(`Path not found: ${targetPath}`);
   }
 
-  const files = statSync(target).isDirectory()
-    ? KNOWN_CONFIG_PATHS.map((rel) => join(target, rel)).filter(
-        (p) => existsSync(p) && statSync(p).isFile(),
-      )
-    : [target];
-
   const inventory: DiscoveredInventory = { target, sources: [], servers: [], errors: [] };
-  for (const file of files) {
-    let text: string;
-    try {
-      text = readFileSync(file, "utf8");
-    } catch (err) {
-      inventory.errors.push({ source: file, message: (err as Error).message });
-      continue;
+  if (!statSync(target).isDirectory()) {
+    scanFile(inventory, target, true);
+    return inventory;
+  }
+
+  const maxDepth = options.recursive ? (options.maxDepth ?? DEFAULT_MAX_DEPTH) : 0;
+  const seen = new Set<string>();
+  let visited = 0;
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: target, depth: 0 }];
+
+  while (queue.length > 0) {
+    const { dir, depth } = queue.shift()!;
+    if (++visited > MAX_DIRECTORIES) {
+      inventory.errors.push({ source: target, message: `Stopped after ${MAX_DIRECTORIES} directories; narrow the path or lower --max-depth` });
+      break;
     }
-    mergeInto(inventory, discoverFromText(text, file));
+
+    for (const rel of KNOWN_CONFIG_PATHS) {
+      const file = join(dir, rel);
+      if (seen.has(file) || !isFile(file)) continue;
+      seen.add(file);
+      scanFile(inventory, file, true);
+    }
+    if (!options.recursive) continue;
+
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue; // unreadable directory: skip silently, like `find`
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      // Dirents from readdir don't follow symlinks, so symlinked dirs are skipped (no loops, no escaping the root).
+      if (entry.isDirectory()) {
+        if (depth < maxDepth && !SKIPPED_DIRS.has(entry.name)) queue.push({ dir: full, depth: depth + 1 });
+      } else if (entry.isFile() && entry.name.endsWith(".json") && !seen.has(full)) {
+        if (!CANDIDATE_FILE.test(entry.name.slice(0, -5))) continue;
+        seen.add(full);
+        scanFile(inventory, full, false);
+      }
+    }
   }
   return inventory;
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parses one file into the inventory. `expected` files (well-known names
+ * or an explicit path) report every problem; opportunistic candidates are
+ * kept only if they contain servers or tools.
+ */
+function scanFile(inventory: DiscoveredInventory, file: string, expected: boolean): void {
+  let text: string;
+  try {
+    if (!expected && statSync(file).size > MAX_CANDIDATE_BYTES) return;
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    if (expected) inventory.errors.push({ source: file, message: (err as Error).message });
+    return;
+  }
+  const found = discoverFromText(text, file);
+  if (expected || found.servers.length > 0) mergeInto(inventory, found);
 }
 
 /** Parse JSON / JSONC text and normalize it. */
@@ -171,7 +250,7 @@ export function discoverFromJson(
     });
   }
 
-  if (serverMaps.length === 0 && !looseTools && !isAgentManifest(source)) {
+  if (serverMaps.length === 0 && !looseTools && !isKnownConfigFile(source)) {
     inventory.errors.push({
       source,
       message:
@@ -213,9 +292,15 @@ function looksLikeTool(value: unknown): boolean {
   );
 }
 
-function isAgentManifest(source: string): boolean {
+const KNOWN_CONFIG_NAMES = new Set(KNOWN_CONFIG_PATHS.map((p) => basename(p).toLowerCase()));
+
+/**
+ * Well-known config files legitimately exist without any MCP servers (e.g.
+ * a Claude Desktop config holding only app preferences), so that isn't an error.
+ */
+function isKnownConfigFile(source: string): boolean {
   const file = basename(source).toLowerCase();
-  return file === "langgraph.json" || file.startsWith("crewai");
+  return KNOWN_CONFIG_NAMES.has(file) || file.startsWith("crewai");
 }
 
 // --------------------------------------------------------------------------

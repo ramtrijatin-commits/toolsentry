@@ -140,6 +140,9 @@ The two approaches complement each other. Use `agentward` to stop risky MCP conf
 
 ```
 agentward scan [path]        Scan a directory, file, or `-` (stdin). Default: .
+  -r, --recursive            Also search subdirectories (skips node_modules, .git, dist, …)
+                             and pick up *mcp*.json / *tools*.json dumps
+  --max-depth <n>            Depth limit for --recursive (default 8)
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low

@@ -69,8 +69,11 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
 
   if (inventory.serverCount === 0) {
     out.push(
-      paint("yellow", "No MCP servers or tools found.") +
-        dim(" Point agentward at a config file (mcp.json, claude_desktop_config.json, …) or a tools/list JSON."),
+      inventory.sources.length > 0
+        ? paint("yellow", `No MCP servers configured in ${plural(inventory.sources.length, "config file")}.`) +
+            dim(" Nothing to assess, so no score was recorded.")
+        : paint("yellow", "No MCP configs or tools found.") +
+            dim(" Point agentward at a config file (mcp.json, claude_desktop_config.json, …) or a tools/list JSON."),
     );
     out.push("");
     return out.join("\n");

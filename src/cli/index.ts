@@ -2,7 +2,7 @@
 /**
  * agentward CLI
  *
- *   agentward scan [path]   scan MCP / agent configs (or `-` for tool JSON on stdin)
+ *   agentward scan [path]   scan MCP / agent configs (`-r` for subdirectories, `-` for stdin)
  *   agentward history       list recent scans
  *   agentward start         boot the HTTP API server
  *   agentward doctor        verify config, SQLite write access, and the engine
@@ -10,13 +10,13 @@
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
  */
 import "dotenv/config";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
 import { config, loadConfig } from "../config.js";
-import { discoverFromText } from "../core/discovery.js";
+import { DEFAULT_MAX_DEPTH, discoverFromText } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import { severitySchema } from "../core/rules.js";
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
@@ -32,6 +32,8 @@ const scanOptionsSchema = z
     sarif: z.boolean().optional(),
     failOn: severitySchema.optional(),
     save: z.boolean().default(true),
+    recursive: z.boolean().optional(),
+    maxDepth: z.coerce.number().int().min(0).max(64).optional(),
   })
   .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
 
@@ -39,6 +41,19 @@ const historyOptionsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(20),
   json: z.boolean().optional(),
 });
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Quotes a path for copy-paste into a POSIX shell when it needs it. */
+function shellQuote(path: string): string {
+  return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+}
 
 function fail(message: string): never {
   console.error(`agentward: ${message}`);
@@ -77,6 +92,8 @@ program
   .option("--json", "print the full result as JSON")
   .option("--sarif", "print a SARIF 2.1.0 log (for GitHub Code Scanning)")
   .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low")
+  .option("-r, --recursive", "also search subdirectories (skips node_modules, .git, dist, …)")
+  .option("--max-depth <n>", `maximum subdirectory depth with --recursive (default ${DEFAULT_MAX_DEPTH})`)
   .option("--no-save", "don't record this scan in local history")
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);
@@ -89,7 +106,11 @@ program
       result =
         path === "-"
           ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"))
-          : await engine.scan(path);
+          : await engine.scan({
+              path,
+              ...(options.recursive ? { recursive: true } : {}),
+              ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+            });
     } catch (err) {
       fail((err as Error).message);
     } finally {
@@ -102,6 +123,9 @@ program
       console.log(JSON.stringify(result, null, 2));
     } else {
       console.log(renderScan(result));
+      if (result.inventory.sources.length === 0 && !options.recursive && path !== "-" && isDirectory(path)) {
+        console.log(`Tip: subdirectories aren't searched by default. Try: agentward scan ${shellQuote(path)} --recursive\n`);
+      }
     }
 
     if (options.failOn && exceedsThreshold(result.findings, options.failOn)) {

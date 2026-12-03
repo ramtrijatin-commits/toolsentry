@@ -17,7 +17,13 @@ import { score, type Grade, type SeverityCounts } from "./scorer.js";
  * config / tool-definition payload (e.g. a live `tools/list` response).
  */
 export const scanInputSchema = z.union([
-  z.object({ path: z.string().min(1, "path must not be empty") }).strict(),
+  z
+    .object({
+      path: z.string().min(1, "path must not be empty"),
+      recursive: z.boolean().optional(),
+      maxDepth: z.number().int().min(0).max(64).optional(),
+    })
+    .strict(),
   z
     .object({
       config: z.unknown().refine((v) => v !== undefined && v !== null, "config is required"),
@@ -79,7 +85,10 @@ export class Engine {
     const parsed = scanInputSchema.parse(typeof input === "string" ? { path: input } : input);
     const inventory =
       "path" in parsed
-        ? discover(parsed.path)
+        ? discover(parsed.path, {
+            ...(parsed.recursive !== undefined ? { recursive: parsed.recursive } : {}),
+            ...(parsed.maxDepth !== undefined ? { maxDepth: parsed.maxDepth } : {}),
+          })
         : discoverFromJson(parsed.config, parsed.name ?? "inline");
     return this.evaluate(inventory, options);
   }
@@ -109,7 +118,9 @@ export class Engine {
       createdAt: new Date().toISOString(),
     };
 
-    if (!this.database || options.persist === false) return result;
+    // A scan that found no servers has nothing to grade; recording it as
+    // 100/A in history would read as a clean pass.
+    if (!this.database || options.persist === false || inventory.servers.length === 0) return result;
     const id = await this.persist(result);
     return { ...result, id };
   }

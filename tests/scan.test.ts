@@ -115,9 +115,41 @@ describe("discovery", () => {
     expect(discoverFromJson({ hello: "world" }).errors[0]?.message).toMatch(/No MCP servers/);
   });
 
+  it("treats a known config file without servers as empty, not an error", () => {
+    writeFileSync(join(dir, "claude_desktop_config.json"), JSON.stringify({ preferences: { theme: "dark" } }));
+    const inv = discover(dir);
+    expect(inv.sources).toHaveLength(1);
+    expect(inv.servers).toEqual([]);
+    expect(inv.errors).toEqual([]);
+    expect(discover(join(dir, "claude_desktop_config.json")).errors).toEqual([]);
+  });
+
   it("keeps JSONC string contents intact", () => {
     const inv = discoverFromText('{ "mcpServers": { "s": { "command": "node", "args": ["http://x//y", "/* keep */", "a,]"] } } }');
     expect(inv.servers[0]?.args).toEqual(["http://x//y", "/* keep */", "a,]"]);
+  });
+
+  it("searches subdirectories only with recursive, skipping vendored dirs", () => {
+    mkdirSync(join(dir, "apps/web/.cursor"), { recursive: true });
+    mkdirSync(join(dir, "node_modules/pkg"), { recursive: true });
+    mkdirSync(join(dir, "dumps"));
+    writeFileSync(join(dir, "apps/web/.cursor/mcp.json"), JSON.stringify(server({ command: "node" })));
+    writeFileSync(join(dir, "node_modules/pkg/mcp.json"), JSON.stringify({ mcpServers: { vendored: { command: "x" } } }));
+    writeFileSync(join(dir, "dumps/github-tools.json"), JSON.stringify({ tools: [typedTool("t", "T")] }));
+    writeFileSync(join(dir, "dumps/mcp-notes.json"), JSON.stringify({ unrelated: true }));
+    writeFileSync(join(dir, "dumps/data.json"), JSON.stringify({ tools: [typedTool("hidden", "H")] }));
+
+    expect(discover(dir).servers).toEqual([]);
+    const inv = discover(dir, { recursive: true });
+    expect(inv.servers.map((s) => s.name).sort()).toEqual([INLINE_TOOLS_SERVER, "s"]);
+    expect(inv.errors).toEqual([]); // non-matching candidate files are ignored silently
+    expect(discover(dir, { recursive: true, maxDepth: 1 }).servers.map((s) => s.name)).toEqual([INLINE_TOOLS_SERVER]);
+  });
+
+  it("finds every fixture recursively", () => {
+    const inv = discover(fixture(), { recursive: true });
+    expect(inv.sources).toHaveLength(3);
+    expect(inv.servers).toHaveLength(12);
   });
 
   it("throws on a missing path", () => {
@@ -485,6 +517,13 @@ describe("engine.scan", () => {
     expect(await engine.listScans()).toEqual([]);
   });
 
+  it("does not record scans that found no servers", async () => {
+    const engine = new Engine(database);
+    const result = await engine.scan({ config: { mcpServers: {} } });
+    expect(result.id).toBeUndefined();
+    expect(await engine.listScans()).toEqual([]);
+  });
+
   it("rejects a missing path", async () => {
     await expect(new Engine().scan("/definitely/not/here")).rejects.toThrow(/Path not found/);
   });
@@ -612,6 +651,22 @@ describe("agentward CLI", () => {
     const scans = JSON.parse(res.stdout) as Array<{ grade: string }>;
     expect(scans.map((s) => s.grade)).toEqual(["F"]);
     expect(cli(["history"]).stdout).toMatch(/#1 .* F /);
+  });
+
+  it("--recursive scans nested configs and gates CI on them", () => {
+    const plain = cli(["scan", fixture(), "--fail-on", "high"]);
+    expect(plain.status).toBe(0);
+    expect(plain.stdout).toMatch(/--recursive/);
+    expect(cli(["history", "--json"]).stdout.trim()).toBe("[]"); // empty scan not recorded
+    const recursive = cli(["scan", fixture(), "-r", "--fail-on", "high"]);
+    expect(recursive.status).toBe(1);
+    expect(recursive.stdout).toMatch(/3 sources · 12 servers/);
+  });
+
+  it("quotes paths with spaces in the --recursive tip", () => {
+    const spaced = join(dataDir, "My Configs");
+    mkdirSync(spaced);
+    expect(cli(["scan", spaced]).stdout).toContain(`agentward scan '${spaced}' --recursive`);
   });
 
   it("exits 2 on bad input", () => {
