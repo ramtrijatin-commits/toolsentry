@@ -26,14 +26,14 @@ ENV DATA_DIR=/data
 ENV PORT=8080
 WORKDIR /app
 
-RUN addgroup -S chassis && adduser -S chassis -G chassis \
-  && mkdir -p /data && chown -R chassis:chassis /data /app
+RUN addgroup -S agentward && adduser -S agentward -G agentward \
+  && mkdir -p /data && chown -R agentward:agentward /data /app
 
-COPY --from=prod-deps --chown=chassis:chassis /app/node_modules ./node_modules
-COPY --from=build --chown=chassis:chassis /app/dist ./dist
-COPY --chown=chassis:chassis package.json ./
+COPY --from=prod-deps --chown=agentward:agentward /app/node_modules ./node_modules
+COPY --from=build --chown=agentward:agentward /app/dist ./dist
+COPY --chown=agentward:agentward package.json ./
 
-USER chassis
+USER agentward
 EXPOSE 8080
 VOLUME ["/data"]
 

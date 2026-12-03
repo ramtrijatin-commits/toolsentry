@@ -1,12 +1,12 @@
 {
-  "name": "oss-launch-chassis",
-  "version": "1.0.0",
-  "description": "An open-core launch chassis: Hono API + Commander CLI + Drizzle/node:sqlite, with strict src/ (AGPLv3) vs ee/ (commercial) isolation.",
+  "name": "agentward",
+  "version": "0.1.0",
+  "description": "Open-source, shift-left security scanner for MCP servers and AI agent configs: discover, assess, and gate in CI (SARIF for GitHub Code Scanning).",
   "type": "module",
   "license": "AGPL-3.0-only",
   "author": "",
   "bin": {
-    "chassis": "./dist/cli/index.js"
+    "agentward": "./dist/cli/index.js"
   },
   "main": "./dist/index.js",
   "exports": {
@@ -27,23 +27,29 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "node dist/cli/index.js start",
-    "doctor": "tsx src/cli/index.ts doctor"
+    "doctor": "tsx src/cli/index.ts doctor",
+    "scan": "tsx src/cli/index.ts scan"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ramtrijatin-commits/oss-launch-chassis.git"
+    "url": "git+https://github.com/ramtrijatin-commits/agentward.git"
   },
   "bugs": {
-    "url": "https://github.com/ramtrijatin-commits/oss-launch-chassis/issues"
+    "url": "https://github.com/ramtrijatin-commits/agentward/issues"
   },
-  "homepage": "https://github.com/ramtrijatin-commits/oss-launch-chassis#readme",
+  "homepage": "https://github.com/ramtrijatin-commits/agentward#readme",
   "keywords": [
-    "open-core",
-    "hono",
-    "drizzle",
-    "node-sqlite",
-    "cli",
-    "scaffold"
+    "mcp",
+    "model-context-protocol",
+    "ai-security",
+    "agent-security",
+    "llm-security",
+    "owasp",
+    "sarif",
+    "security-scanner",
+    "tool-poisoning",
+    "prompt-injection",
+    "cli"
   ],
   "dependencies": {
     "@hono/node-server": "^2.1.11",

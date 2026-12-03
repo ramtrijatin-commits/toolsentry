@@ -1,5 +1,5 @@
 /**
- * SQLite connection + Drizzle wiring for the chassis.
+ * SQLite connection + Drizzle wiring for agentward scan history.
  *
  * Uses Node's built-in `node:sqlite` module via `drizzle-orm/node-sqlite`.
  * Node 26.11 introduces an async-capable `Database` class alongside the
@@ -7,8 +7,8 @@
  * to `DatabaseSync` so this keeps working on earlier Node 26 patch releases.
  *
  * Boots with "zero config": the configured `DATA_DIR` is created
- * automatically if missing, and the `events` audit table is created on
- * first connect if it doesn't already exist.
+ * automatically if missing, and the `scans` / `findings` tables are
+ * created on first connect if they don't already exist.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -38,13 +38,31 @@ export function createDatabase(dataDir: string = config.DATA_DIR): Database {
 
   const client = new SqliteCtor(path);
   client.exec("PRAGMA journal_mode = WAL;");
+  client.exec("PRAGMA foreign_keys = ON;");
   client.exec(`
-    CREATE TABLE IF NOT EXISTS events (
+    CREATE TABLE IF NOT EXISTS scans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      type TEXT NOT NULL,
-      payload TEXT,
+      target TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      grade TEXT NOT NULL,
+      critical_count INTEGER NOT NULL DEFAULT 0,
+      high_count INTEGER NOT NULL DEFAULT 0,
+      medium_count INTEGER NOT NULL DEFAULT 0,
+      low_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS findings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scan_id INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      server_name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      remediation TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS findings_scan_id_idx ON findings(scan_id);
+    CREATE INDEX IF NOT EXISTS scans_created_at_idx ON scans(created_at);
   `);
 
   const db = drizzle({ client });

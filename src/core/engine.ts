@@ -1,25 +1,62 @@
 /**
- * Core domain engine (open-source).
+ * Scan orchestration: discover → run rules → score → persist.
  *
- * This is a clean placeholder: swap `execute()`'s body for real domain
- * logic. `ee/` may extend behavior by injecting a richer engine at startup
- * (see `src/cli/index.ts`), but `src/` must never import from `ee/` to do
- * so — dependency injection only.
+ * `ee/` may extend behaviour by injecting a richer engine or extra rules
+ * at startup, but `src/` never imports from `ee/` — dependency injection only.
  */
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/index.js";
-import { events } from "../db/schema.js";
+import { findings as findingsTable, scans, type ScanRow } from "../db/schema.js";
+import { discover, discoverFromJson, type DiscoveredInventory } from "./discovery.js";
+import { RULES, runRules, type Finding, type Rule } from "./rules.js";
+import { score, type Grade, type SeverityCounts } from "./scorer.js";
 
-export const executeInputSchema = z.object({
-  input: z.string().min(1, "input must not be empty"),
-});
+/**
+ * What to scan: a filesystem path (directory or file), or an inline MCP
+ * config / tool-definition payload (e.g. a live `tools/list` response).
+ */
+export const scanInputSchema = z.union([
+  z.object({ path: z.string().min(1, "path must not be empty") }).strict(),
+  z
+    .object({
+      config: z.unknown().refine((v) => v !== undefined && v !== null, "config is required"),
+      name: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
+]);
+export type ScanInput = z.infer<typeof scanInputSchema>;
 
-export type ExecuteInput = z.infer<typeof executeInputSchema>;
+export interface ScanOptions {
+  /** Persist the scan to SQLite (default: true when a database is attached). */
+  persist?: boolean;
+}
 
-export interface ExecuteResult {
-  readonly ok: true;
-  readonly output: string;
-  readonly receivedAt: string;
+export interface ScanResult {
+  /** Database id, when the scan was persisted. */
+  readonly id?: number;
+  readonly target: string;
+  readonly score: number;
+  readonly grade: Grade;
+  readonly counts: SeverityCounts;
+  readonly findings: Finding[];
+  readonly inventory: {
+    readonly sources: string[];
+    readonly serverCount: number;
+    readonly toolCount: number;
+    readonly servers: Array<{ name: string; transport: string; source: string; toolCount: number }>;
+    readonly errors: DiscoveredInventory["errors"];
+  };
+  readonly createdAt: string;
+}
+
+export interface ScanSummary {
+  readonly id: number;
+  readonly target: string;
+  readonly score: number;
+  readonly grade: string;
+  readonly counts: SeverityCounts;
+  readonly createdAt: string;
 }
 
 export interface HealthStatus {
@@ -28,36 +65,118 @@ export interface HealthStatus {
 }
 
 export class Engine {
-  constructor(private readonly database?: Database) {}
+  constructor(
+    private readonly database?: Database,
+    private readonly rules: readonly Rule[] = RULES,
+  ) {}
 
-  /** Lightweight self-check; extend with real dependency checks as needed. */
   healthCheck(): HealthStatus {
-    return {
-      healthy: true,
-      checkedAt: new Date().toISOString(),
-    };
+    return { healthy: true, checkedAt: new Date().toISOString() };
   }
 
-  /**
-   * Placeholder domain operation. Validates input, records an audit event
-   * (best-effort, when a database handle is available), and echoes a
-   * result shape real implementations can build on.
-   */
-  async execute(input: ExecuteInput): Promise<ExecuteResult> {
-    const parsed = executeInputSchema.parse(input);
-    const result: ExecuteResult = {
-      ok: true,
-      output: `processed: ${parsed.input}`,
-      receivedAt: new Date().toISOString(),
+  /** Scans a path (string) or inline payload and returns the scored result. */
+  async scan(input: string | ScanInput, options: ScanOptions = {}): Promise<ScanResult> {
+    const parsed = scanInputSchema.parse(typeof input === "string" ? { path: input } : input);
+    const inventory =
+      "path" in parsed
+        ? discover(parsed.path)
+        : discoverFromJson(parsed.config, parsed.name ?? "inline");
+    return this.evaluate(inventory, options);
+  }
+
+  /** Runs rules + scoring over an already-discovered inventory. */
+  async evaluate(inventory: DiscoveredInventory, options: ScanOptions = {}): Promise<ScanResult> {
+    const findings = runRules(inventory, this.rules);
+    const scored = score(findings);
+    const result: ScanResult = {
+      target: inventory.target,
+      score: scored.score,
+      grade: scored.grade,
+      counts: scored.counts,
+      findings,
+      inventory: {
+        sources: inventory.sources,
+        serverCount: inventory.servers.length,
+        toolCount: inventory.servers.reduce((n, s) => n + s.tools.length, 0),
+        servers: inventory.servers.map((s) => ({
+          name: s.name,
+          transport: s.transport,
+          source: s.source,
+          toolCount: s.tools.length,
+        })),
+        errors: inventory.errors,
+      },
+      createdAt: new Date().toISOString(),
     };
 
-    if (this.database) {
-      await this.database.db.insert(events).values({
-        type: "engine.execute",
-        payload: JSON.stringify({ inputLength: parsed.input.length }),
-      });
+    if (!this.database || options.persist === false) return result;
+    const id = await this.persist(result);
+    return { ...result, id };
+  }
+
+  private async persist(result: ScanResult): Promise<number> {
+    const { db } = this.database!;
+    const [row] = await db
+      .insert(scans)
+      .values({
+        target: result.target,
+        score: result.score,
+        grade: result.grade,
+        criticalCount: result.counts.critical,
+        highCount: result.counts.high,
+        mediumCount: result.counts.medium,
+        lowCount: result.counts.low,
+        createdAt: result.createdAt,
+      })
+      .returning({ id: scans.id });
+    const scanId = row!.id;
+
+    if (result.findings.length > 0) {
+      try {
+        await db.insert(findingsTable).values(
+          result.findings.map((f) => ({
+            scanId,
+            ruleId: f.ruleId,
+            severity: f.severity,
+            serverName: f.serverName,
+            title: f.title,
+            detail: f.detail,
+            remediation: f.remediation,
+          })),
+        );
+      } catch (err) {
+        await db.delete(scans).where(eq(scans.id, scanId));
+        throw err;
+      }
     }
-
-    return result;
+    return scanId;
   }
+
+  /** Most recent scans first. Returns `[]` when no database is attached. */
+  async listScans(limit = 20): Promise<ScanSummary[]> {
+    if (!this.database) return [];
+    const rows = await this.database.db
+      .select()
+      .from(scans)
+      .orderBy(desc(scans.createdAt), desc(scans.id))
+      .limit(limit);
+    return rows.map(toSummary);
+  }
+
+  /** Findings stored for a persisted scan. */
+  async getFindings(scanId: number) {
+    if (!this.database) return [];
+    return this.database.db.select().from(findingsTable).where(eq(findingsTable.scanId, scanId));
+  }
+}
+
+function toSummary(row: ScanRow): ScanSummary {
+  return {
+    id: row.id,
+    target: row.target,
+    score: row.score,
+    grade: row.grade,
+    counts: { critical: row.criticalCount, high: row.highCount, medium: row.mediumCount, low: row.lowCount },
+    createdAt: row.createdAt,
+  };
 }

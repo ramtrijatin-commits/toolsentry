@@ -1,0 +1,160 @@
+/**
+ * Security score (0–100), letter grade, and SARIF 2.1.0 export.
+ *
+ * Scoring starts at 100 and deducts per finding:
+ *   critical −25 · high −15 · medium −8 · low −3   (floored at 0)
+ * Grades: A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60
+ */
+import { createHash } from "node:crypto";
+import { relative, sep } from "node:path";
+import { RULES, SEVERITY_RANK, type Finding, type Rule, type Severity } from "./rules.js";
+
+export const SEVERITY_PENALTY: Record<Severity, number> = { critical: 25, high: 15, medium: 8, low: 3 };
+
+export type Grade = "A" | "B" | "C" | "D" | "F";
+
+export interface SeverityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface ScoreResult {
+  readonly score: number;
+  readonly grade: Grade;
+  readonly counts: SeverityCounts;
+}
+
+export function countBySeverity(findings: readonly Finding[]): SeverityCounts {
+  const counts: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  for (const finding of findings) counts[finding.severity]++;
+  return counts;
+}
+
+export function gradeFor(score: number): Grade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+export function score(findings: readonly Finding[]): ScoreResult {
+  const counts = countBySeverity(findings);
+  const penalty = (Object.keys(counts) as Severity[]).reduce(
+    (sum, severity) => sum + counts[severity] * SEVERITY_PENALTY[severity],
+    0,
+  );
+  const value = Math.max(0, 100 - penalty);
+  return { score: value, grade: gradeFor(value), counts };
+}
+
+/** True when any finding is at or above `threshold`. */
+export function exceedsThreshold(findings: readonly Finding[], threshold: Severity): boolean {
+  return findings.some((f) => SEVERITY_RANK[f.severity] >= SEVERITY_RANK[threshold]);
+}
+
+// --------------------------------------------------------------------------
+// SARIF 2.1.0
+// --------------------------------------------------------------------------
+
+const SARIF_LEVEL: Record<Severity, "error" | "warning" | "note"> = {
+  critical: "error",
+  high: "error",
+  medium: "warning",
+  low: "note",
+};
+
+/** GitHub Code Scanning maps this 0–10 score onto its own severity scale. */
+const SECURITY_SEVERITY: Record<Severity, string> = {
+  critical: "9.5",
+  high: "8.0",
+  medium: "5.5",
+  low: "3.0",
+};
+
+export interface SarifOptions {
+  /** Tool version reported in the log. */
+  version?: string;
+  /** Paths in the log are made relative to this directory (default: cwd). */
+  baseDir?: string;
+}
+
+function toUri(source: string, baseDir: string): string {
+  if (source === "inline" || source === "stdin") return source;
+  const rel = relative(baseDir, source);
+  return (rel.startsWith("..") ? source : rel).split(sep).join("/");
+}
+
+function sarifRule(rule: Rule) {
+  return {
+    id: rule.id,
+    name: rule.title.replace(/[^A-Za-z0-9]+(.)?/g, (_m, c: string | undefined) => (c ? c.toUpperCase() : "")),
+    shortDescription: { text: rule.title },
+    fullDescription: { text: rule.description },
+    help: {
+      text: `${rule.description}\n\nRemediation: ${rule.remediation}`,
+      markdown: `${rule.description}\n\n**Remediation:** ${rule.remediation}\n\n_Mappings:_ ${[...rule.owasp, rule.cwe].join(", ")}`,
+    },
+    defaultConfiguration: { level: SARIF_LEVEL[rule.severity] },
+    properties: {
+      "security-severity": SECURITY_SEVERITY[rule.severity],
+      precision: "high",
+      tags: ["security", "mcp", rule.cwe, ...rule.owasp],
+    },
+  };
+}
+
+export function toSarif(findings: readonly Finding[], options: SarifOptions = {}) {
+  const baseDir = options.baseDir ?? process.cwd();
+  const ruleIndex = new Map(RULES.map((rule, i) => [rule.id, i]));
+
+  return {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0" as const,
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "agentward",
+            version: options.version ?? "0.0.0",
+            informationUri: "https://github.com/ramtrijatin-commits/agentward",
+            rules: RULES.map(sarifRule),
+          },
+        },
+        results: findings.map((finding) => ({
+          ruleId: finding.ruleId,
+          ruleIndex: ruleIndex.get(finding.ruleId) ?? -1,
+          level: SARIF_LEVEL[finding.severity],
+          message: { text: `[${finding.serverName}] ${finding.detail}` },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: toUri(finding.source, baseDir) },
+                region: { startLine: finding.line ?? 1 },
+              },
+              logicalLocations: [
+                {
+                  name: finding.toolName ?? finding.serverName,
+                  fullyQualifiedName: finding.toolName
+                    ? `${finding.serverName}/${finding.toolName}`
+                    : finding.serverName,
+                  kind: finding.toolName ? "function" : "module",
+                },
+              ],
+            },
+          ],
+          partialFingerprints: {
+            agentwardFindingV1: createHash("sha256")
+              .update([finding.ruleId, finding.serverName, finding.toolName ?? "", finding.detail].join("\u0000"))
+              .digest("hex"),
+          },
+          properties: { severity: finding.severity },
+        })),
+      },
+    ],
+  };
+}
+
+export type SarifLog = ReturnType<typeof toSarif>;

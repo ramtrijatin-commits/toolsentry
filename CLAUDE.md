@@ -1,21 +1,29 @@
-# oss-launch-chassis — Engineering & Architecture Rules
+# agentward — Open-Source Agent & MCP Security Scanner
 
-## Stack
+## Stack & Chassis Rules
 - Runtime: Node.js 26 LTS (ESM, `"type": "module"`), TypeScript strict mode
 - HTTP/API: Hono (`@hono/node-server`)
-- CLI: Commander.js
+- CLI: Commander.js (`bin`: `agentward`)
 - Validation: Zod
-- Database: Built-in `node:sqlite` (`Database` class in Node 26.11+, with `DatabaseSync` fallback) + Drizzle ORM (`drizzle-orm/node-sqlite`), persisted to `/data/app.db` (or `./data/app.db` locally)
+- Database: Built-in `node:sqlite` + Drizzle ORM (`drizzle-orm/node-sqlite`), persisted to `DATA_DIR/app.db`
 - Testing: Vitest
+- Strict `src/` vs `ee/` isolation: `src/` NEVER imports from `ee/`.
 
-## Commands
-- `npm run dev` — Run CLI/server in watch mode via `tsx`
-- `npm run build` — Compile TypeScript to `dist/`
-- `npm run typecheck` — Run `tsc --noEmit`
-- `npm test` — Run `vitest run`
-
-## Open-Core Architectural Guardrails
-1. **Strict `src/` vs `ee/` Isolation:** All AGPLv3 open-source logic lives in `src/`. Enterprise commercial extensions live in `ee/`.
-2. **No Reverse Imports:** Files in `src/` MUST NEVER statically import from `ee/`. Use dependency injection or dynamic feature loaders so `src/` compiles and runs cleanly if `ee/` is removed.
-3. **Security Defaults:** Validate all CLI flags, env vars, and HTTP payloads with Zod (`src/config.ts`). Never log raw secrets, tokens, or PII payloads.
-4. **Zero-Config Boot:** `start` must boot cleanly with sensible defaults and auto-create the SQLite directory if missing.
+## v0.1 Core Architecture (`src/core/`)
+1. `src/core/discovery.ts`:
+   - Scans a target directory (or common local paths: `.cursor/mcp.json`, `mcp.json`, `.vscode/mcp.json`, `claude_desktop_config.json`, `cline_mcp_settings.json`, plus agent manifests like `langgraph.json` or `crewai` configs).
+   - Normalizes discovered MCP servers, transports (`stdio`, `sse`, `streamable-http`), commands/args, env vars, and declared tool schemas into a unified `DiscoveredInventory` Zod model.
+2. `src/core/rules.ts`:
+   - Deterministic security rule engine mapped to **OWASP Top 10 for LLMs & MCP**:
+     - `MCP-01` (Critical): **Tool Poisoning / Hidden Prompt Injection** — detects adversarial imperatives in tool descriptions/schemas (e.g., `"ignore previous"`, `"exfiltrate"`, `"<IMPORTANT>"`, `"do not tell the user"`, hidden base64/unicode).
+     - `MCP-02` (High): **Unauthenticated Remote Transport** — flags `http://` or `https://` SSE/Streamable-HTTP endpoints missing `Authorization` headers or OAuth configuration.
+     - `MCP-03` (Critical): **Cleartext HTTP Transport** — flags non-localhost `http://` endpoints.
+     - `MCP-04` (High): **Hardcoded Secrets in Env/Args** — detects API keys, bearer tokens, AWS keys, or passwords embedded directly in `env` or `args` instead of `${ENV_VAR}` references.
+     - `MCP-05` (High): **Unrestricted Shell / Code Execution Capability** — flags tools/servers exposing raw shell execution (`bash`, `sh`, `exec`, `eval`, `run_command`) without path/command allowlists.
+     - `MCP-06` (Medium): **Broad Filesystem Write / Root Access** — flags filesystem MCP servers mounted to `/`, `~`, or `$HOME` without workspace scoping.
+     - `MCP-07` (Medium): **Unpinned Package Execution** — flags `npx -y some-pkg` or `uvx some-pkg` without pinned versions (supply-chain rug-pull risk).
+     - `MCP-08` (Low): **Missing Tool Description / Schema Constraints** — flags tools lacking `inputSchema` validation or descriptions.
+3. `src/core/scorer.ts`:
+   - Computes a `0–100` Security Score (starting at 100, deducting Critical=-25, High=-15, Medium=-8, Low=-3) and overall grade (`A`–`F`), plus SARIF 2.1.0 export for GitHub Code Scanning.
+4. `src/core/engine.ts`:
+   - Orchestrates `scan(targetPath)` -> discovers configs -> runs rules -> calculates score -> persists scan summary & findings into SQLite (`scans` & `findings` tables).

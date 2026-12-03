@@ -1,123 +1,208 @@
-# oss-launch-chassis
+# agentward
 
-An open-core starter chassis for shipping a small, production-shaped
-service fast: a [Hono](https://hono.dev) HTTP API, a
-[Commander](https://github.com/tj/commander.js) CLI, and
-[Drizzle ORM](https://orm.drizzle.team) over Node's built-in `node:sqlite`
-— all validated end-to-end with [Zod](https://zod.dev), typed strictly in
-TypeScript, and tested with [Vitest](https://vitest.dev).
+**Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-## Why "open-core"?
+`agentward` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
-This repository is split into two parts with a hard boundary between them:
+Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `agentward` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
-| Directory | License | Contents |
+```
+$ agentward scan .
+
+agentward › .  1 source · 6 servers · 3 tools
+
+  SEVERITY   RULE      SERVER      FINDING
+  CRITICAL   MCP-01    notes       Tool poisoning in `add_note`
+  CRITICAL   MCP-03    analytics   Cleartext HTTP transport
+  HIGH       MCP-02    analytics   Unauthenticated remote transport
+  HIGH       MCP-04    aws-kb      Hardcoded secret in config
+  HIGH       MCP-05    shell       Unrestricted execution tool `run_command`
+  MEDIUM     MCP-06    filesystem  Broad filesystem access
+  MEDIUM     MCP-07    filesystem  Unpinned package execution
+  LOW        MCP-08    notes       Tool `list_notes` lacks description/schema
+  …
+Score  0/100  F     2 critical  · 5 high · 6 medium · 1 low
+```
+
+---
+
+## 60-second quickstart
+
+```bash
+# 1. Scan the current repo (.cursor/mcp.json, .vscode/mcp.json, mcp.json, …)
+npx agentward scan
+
+# 2. Scan your personal configs too (finds ~/.cursor/mcp.json and friends)
+npx agentward scan ~
+npx agentward scan ~/"Library/Application Support/Claude/claude_desktop_config.json"
+
+# 3. Scan a live server's tool schemas: pipe a tools/list response in
+cat tools-list.json | npx agentward scan -
+
+# 4. Fail the build on anything high or worse
+npx agentward scan --fail-on high
+```
+
+From source (Node.js 26+):
+
+```bash
+git clone https://github.com/ramtrijatin-commits/agentward && cd agentward
+npm ci && npm run build
+node dist/cli/index.js scan tests/fixtures/vulnerable   # see every rule fire
+node dist/cli/index.js scan tests/fixtures/hardened     # 100/100, grade A
+```
+
+---
+
+## Discover → Assess → Gate
+
+### 1. Discover
+Point `agentward` at a directory and it checks every well-known location:
+
+| File | Client |
+|---|---|
+| `.cursor/mcp.json` | Cursor |
+| `.vscode/mcp.json` | VS Code (JSONC, `servers` key) |
+| `.mcp.json`, `mcp.json` | Claude Code / generic |
+| `claude_desktop_config.json` | Claude Desktop |
+| `cline_mcp_settings.json` | Cline |
+| `.windsurf/mcp_config.json`, `mcp_config.json` | Windsurf |
+| `langgraph.json`, `crewai.json` | Agent manifests |
+
+Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
+
+### 2. Assess
+Eight deterministic rules. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+
+| Rule | Severity | What it catches | Mapping |
+|---|---|---|---|
+| **MCP-01** Tool poisoning | Critical | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned) | LLM01, CWE-1427 |
+| **MCP-02** Unauthenticated remote | High | SSE / Streamable-HTTP endpoints with no `Authorization` header, API-key header, or OAuth config | LLM06, CWE-306 |
+| **MCP-03** Cleartext transport | Critical | `http://` / `ws://` to any non-localhost host, including URLs passed to proxies like `mcp-remote` | LLM02, CWE-319 |
+| **MCP-04** Hardcoded secrets | High | AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, and Google keys, JWTs, bearer tokens, private keys, passwords in connection strings, and secret-named env/flags, all in `env`, `args`, `headers`, or URLs. **Values are always redacted in output.** | LLM02, CWE-798 |
+| **MCP-05** Shell / code execution | High | `bash`, `run_command`, `exec`, `eval`-style tools and shell MCP packages with no enum/pattern/allowlist | LLM06, CWE-78 |
+| **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | LLM06, CWE-732 |
+| **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | LLM03, CWE-494 |
+| **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | LLM05, CWE-20 |
+
+**Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
+**Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
+
+### 3. Gate
+`--fail-on <critical|high|medium|low>` exits `1` when any finding is at or above the threshold. `--sarif` emits SARIF 2.1.0 with file and line locations, so findings show up inline in pull requests:
+
+```yaml
+# .github/workflows/agentward.yml
+name: agentward
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - name: Scan MCP & agent configs
+        run: npx agentward scan . --sarif --fail-on high --no-save > agentward.sarif
+      - name: Upload to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with: { sarif_file: agentward.sarif }
+```
+
+---
+
+## agentward vs. commercial agent-security platforms
+
+| | **agentward** | Commercial platforms (e.g. Akamai Agent Security) |
 |---|---|---|
-| [`src/`](./src) | AGPLv3 (see [`LICENSE`](./LICENSE)) | The complete, open-source core. Boots, serves, and persists data with nothing else required. |
-| [`ee/`](./ee) | Commercial (see [`ee/LICENSE`](./ee/LICENSE)) | Optional paid extensions. See [`ee/README.md`](./ee/README.md). |
+| License | Open source (AGPLv3) | Proprietary, commercial license |
+| Cost | Free | Paid subscription |
+| Where it runs | Your laptop, your CI, air-gapped hosts | The vendor's platform |
+| Account / sign-up | None | Vendor account required |
+| When it acts | **Shift-left**: before merge, before deploy | Primarily at runtime, in production |
+| Data leaves your machine | Never: no network calls, no telemetry | Traffic and metadata flow to the vendor |
+| Rules | Readable TypeScript you can audit, fork, and extend | Vendor-defined |
+| CI gating | One flag (`--fail-on`) + exit code | Varies by product |
+| GitHub Code Scanning | Native SARIF 2.1.0 | Varies by product |
+| Setup time | `npx agentward scan`: about 60 seconds | Sales and onboarding cycle |
 
-**`src/` never statically imports from `ee/`.** Enterprise features are
-wired in only via dependency injection or dynamic (`import()`) feature
-loaders, so the open-source core compiles, boots, and passes its tests
-with `ee/` deleted entirely.
+The two approaches complement each other. Use `agentward` to stop risky MCP configs from being merged, and use runtime protection to watch the agents you've deployed.
 
-## Requirements
+<sub>Comparison reflects general, publicly described positioning of commercial agent-security offerings. Check the vendor's current documentation for specific capabilities. Akamai is a trademark of its owner; agentward is not affiliated with or endorsed by Akamai.</sub>
 
-- Node.js **26 LTS** (see [`.nvmrc`](./.nvmrc)) with built-in `node:sqlite`
-  support
-- npm
+---
 
-## Quick start
+## CLI reference
 
-```bash
-npm install
-cp .env.example .env
-npm run dev
+```
+agentward scan [path]        Scan a directory, file, or `-` (stdin). Default: .
+  --json                     Full result as JSON
+  --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
+  --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low
+  --no-save                  Don't record the scan in local history
+
+agentward history [-n 20] [--json]   Recent scans from local SQLite
+agentward start                      Start the HTTP API
+agentward doctor                     Verify config, SQLite, and the engine
 ```
 
-This starts the API on `http://localhost:8080` (configurable via `PORT`)
-and auto-creates `./data/app.db` on first boot — no manual setup required.
+Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error.
+
+## HTTP API
 
 ```bash
-curl http://localhost:8080/health
-# {"status":"ok","version":"1.0.0"}
+agentward start   # http://localhost:8080
 
-curl -X POST http://localhost:8080/v1/execute \
-  -H 'content-type: application/json' \
-  -d '{"input":"hello"}'
-# {"ok":true,"output":"processed: hello","receivedAt":"..."}
+curl localhost:8080/health
+# {"status":"ok","version":"0.1.0"}
+
+# Scan an inline config or a tools/list payload
+curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' \
+  -d '{"name":"pasted","config":{"mcpServers":{"x":{"url":"http://mcp.example.com/sse"}}}}'
+
+# Scan a path (confined to SCAN_ROOT)
+curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' -d '{"path":"."}'
+
+# Recent scan history
+curl 'localhost:8080/v1/scans?limit=10'
 ```
 
-## CLI
-
-The CLI is installed as `chassis` (see `bin` in `package.json`) once the
-package is built/installed, or can be run directly via `tsx` in
-development:
-
-```bash
-# start the HTTP API server (reads PORT / DATA_DIR / LOG_LEVEL from env)
-npx chassis start
-
-# verify config, SQLite write access, and the core engine — exits non-zero
-# on any failed check, so it's CI/health-check friendly
-npx chassis doctor
-```
+Path scans are confined to `SCAN_ROOT` (default: the server's working directory). Paths that escape it, including through symlinks, get `403`.
 
 ## Configuration
 
-All configuration is environment-driven and validated with Zod at boot
-(`src/config.ts`) — invalid values fail fast with a clear error instead of
-surfacing as a confusing runtime failure later. See [`.env.example`](./.env.example):
-
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `8080` | Port the HTTP API listens on |
-| `DATA_DIR` | `./data` | Directory for the SQLite database file (auto-created) |
-| `LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error` |
+| `DATA_DIR` | `./data` | Where `app.db` (scan history) lives. Auto-created. |
+| `PORT` | `8080` | HTTP API port |
+| `SCAN_ROOT` | server cwd | Directory that `POST /v1/scan {"path"}` may read |
+| `LOG_LEVEL` | `info` | `debug` · `info` · `warn` · `error` |
 
-## Project layout
+## Programmatic use
 
-```
-src/
-  config.ts        # Zod-validated env config
-  core/engine.ts    # Placeholder domain service (healthCheck / execute)
-  db/
-    index.ts        # node:sqlite + Drizzle ORM wiring, auto-migrates on boot
-    schema.ts        # Drizzle schema (events audit table)
-  api/server.ts      # Hono app: GET /health, POST /v1/execute
-  cli/index.ts        # Commander CLI: start, doctor
-ee/                    # Commercial extensions (see ee/README.md)
-tests/
-  smoke.test.ts        # Vitest smoke tests for the API and `doctor`
+```ts
+import { Engine, toSarif } from "agentward";
+
+const result = await new Engine().scan({ config: toolsListResponse, name: "live-server" });
+if (result.counts.critical > 0) throw new Error(`agentward: ${result.grade} (${result.score}/100)`);
 ```
 
 ## Development
 
 ```bash
-npm run dev         # run the CLI's `start` command in watch mode via tsx
+npm ci
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # vitest run
-npm run build        # compile to dist/
+npm test            # vitest
+npm run build       # compile to dist/
+npm run scan -- tests/fixtures/vulnerable
 ```
 
-## Docker
-
-```bash
-docker compose up --build
-```
-
-Builds a multi-stage `node:26-alpine` image and runs `chassis start`,
-exposing port `8080` with a persistent named volume mounted at `/data`.
-
-## CI
-
-[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs
-`typecheck`, `test`, and `build` on Node 26 for every push and pull
-request against `main`.
+Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`).
 
 ## License
 
-The open-source core in [`src/`](./src) is licensed under the
-[GNU Affero General Public License v3.0](./LICENSE). The contents of
-[`ee/`](./ee) are licensed separately and commercially — see
-[`ee/LICENSE`](./ee/LICENSE).
+The open-source core in [`src/`](./src) is licensed under the [GNU AGPL v3.0](./LICENSE). [`ee/`](./ee) is licensed separately and commercially. `src/` never imports from `ee/`.

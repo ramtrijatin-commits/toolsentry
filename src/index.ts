@@ -3,7 +3,27 @@
  * useful to consume programmatically, e.g. from `ee/` feature loaders.
  */
 export { config, loadConfig, type AppConfig } from "./config.js";
-export { Engine, executeInputSchema, type ExecuteInput, type ExecuteResult } from "./core/engine.js";
+export {
+  discover,
+  discoverFromJson,
+  discoverFromText,
+  KNOWN_CONFIG_PATHS,
+  type DiscoveredInventory,
+  type DiscoveredServer,
+  type ToolDefinition,
+  type Transport,
+} from "./core/discovery.js";
+export { RULES, getRule, runRules, redact, type Finding, type Rule, type Severity } from "./core/rules.js";
+export { score, gradeFor, exceedsThreshold, toSarif, type Grade, type ScoreResult, type SeverityCounts } from "./core/scorer.js";
+export {
+  Engine,
+  scanInputSchema,
+  type ScanInput,
+  type ScanOptions,
+  type ScanResult,
+  type ScanSummary,
+} from "./core/engine.js";
 export { createDatabase, type Database } from "./db/index.js";
-export { events, type EventRow, type NewEventRow } from "./db/schema.js";
+export { scans, findings, type ScanRow, type FindingRow } from "./db/schema.js";
 export { createApp, type App, type CreateAppOptions } from "./api/server.js";
+export { VERSION } from "./version.js";

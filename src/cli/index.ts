@@ -1,24 +1,130 @@
 #!/usr/bin/env node
 /**
- * Commander-based CLI for the chassis.
+ * agentward CLI
  *
- *   chassis start   - boots the Hono API server on PORT
- *   chassis doctor  - verifies config, SQLite write access, and the engine
+ *   agentward scan [path]   scan MCP / agent configs (or `-` for tool JSON on stdin)
+ *   agentward history       list recent scans
+ *   agentward start         boot the HTTP API server
+ *   agentward doctor        verify config, SQLite write access, and the engine
+ *
+ * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
  */
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
-import { config, loadConfig } from "../config.js";
-import { Engine } from "../core/engine.js";
-import { createDatabase } from "../db/index.js";
+import { z } from "zod";
 import { createApp } from "../api/server.js";
+import { config, loadConfig } from "../config.js";
+import { discoverFromText } from "../core/discovery.js";
+import { Engine, type ScanResult } from "../core/engine.js";
+import { severitySchema } from "../core/rules.js";
+import { exceedsThreshold, toSarif } from "../core/scorer.js";
+import { createDatabase, type Database } from "../db/index.js";
+import { VERSION } from "../version.js";
+import { renderHistory, renderScan } from "./report.js";
+
+const EXIT_ERROR = 2;
+
+const scanOptionsSchema = z
+  .object({
+    json: z.boolean().optional(),
+    sarif: z.boolean().optional(),
+    failOn: severitySchema.optional(),
+    save: z.boolean().default(true),
+  })
+  .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
+
+const historyOptionsSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(20),
+  json: z.boolean().optional(),
+});
+
+function fail(message: string): never {
+  console.error(`agentward: ${message}`);
+  process.exit(EXIT_ERROR);
+}
+
+function parseOptions<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    fail(parsed.error.issues.map((i) => (i.path.length ? `--${i.path.join(".")}: ${i.message}` : i.message)).join("; "));
+  }
+  return parsed.data;
+}
+
+/** Opens the history DB; a failure (e.g. read-only FS in CI) only disables history. */
+function tryOpenDatabase(quiet: boolean): Database | undefined {
+  try {
+    return createDatabase();
+  } catch (err) {
+    if (!quiet) console.error(`agentward: scan history disabled (${(err as Error).message})`);
+    return undefined;
+  }
+}
 
 const program = new Command();
 
 program
-  .name("chassis")
-  .description("oss-launch-chassis CLI")
-  .version(process.env.npm_package_version ?? "0.0.0");
+  .name("agentward")
+  .description("Open-source security scanner for MCP servers and AI agent configs")
+  .version(VERSION);
+
+program
+  .command("scan")
+  .description("scan MCP configs in a directory or file (use `-` to read config / tools/list JSON from stdin)")
+  .argument("[path]", "directory, config file, tool-definition JSON, or `-` for stdin", ".")
+  .option("--json", "print the full result as JSON")
+  .option("--sarif", "print a SARIF 2.1.0 log (for GitHub Code Scanning)")
+  .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low")
+  .option("--no-save", "don't record this scan in local history")
+  .action(async (path: string, rawOptions: unknown) => {
+    const options = parseOptions(scanOptionsSchema, rawOptions);
+    const machineOutput = Boolean(options.json || options.sarif);
+    const database = options.save ? tryOpenDatabase(machineOutput) : undefined;
+    const engine = new Engine(database);
+
+    let result: ScanResult;
+    try {
+      result =
+        path === "-"
+          ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"))
+          : await engine.scan(path);
+    } catch (err) {
+      fail((err as Error).message);
+    } finally {
+      database?.close();
+    }
+
+    if (options.sarif) {
+      console.log(JSON.stringify(toSarif(result.findings, { version: VERSION }), null, 2));
+    } else if (options.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(renderScan(result));
+    }
+
+    if (options.failOn && exceedsThreshold(result.findings, options.failOn)) {
+      if (!machineOutput) console.error(`agentward: failing — findings at or above "${options.failOn}"`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("history")
+  .description("list recent scans recorded in local SQLite history")
+  .option("-n, --limit <n>", "number of scans to show", "20")
+  .option("--json", "print as JSON")
+  .action(async (rawOptions: unknown) => {
+    const options = parseOptions(historyOptionsSchema, rawOptions);
+    const database = createDatabase();
+    try {
+      const scans = await new Engine(database).listScans(options.limit);
+      console.log(options.json ? JSON.stringify(scans, null, 2) : renderHistory(scans));
+    } finally {
+      database.close();
+    }
+  });
 
 program
   .command("start")
@@ -29,7 +135,7 @@ program
     const app = createApp({ engine, database });
 
     const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
-      console.log(`chassis listening on http://localhost:${info.port} (db: ${database.path})`);
+      console.log(`agentward API listening on http://localhost:${info.port} (db: ${database.path})`);
     });
 
     const shutdown = () => {
@@ -49,7 +155,6 @@ program
   .action(async () => {
     const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 
-    // 1. Config
     try {
       loadConfig();
       checks.push({ name: "config", ok: true });
@@ -57,8 +162,7 @@ program
       checks.push({ name: "config", ok: false, detail: (err as Error).message });
     }
 
-    // 2. SQLite write access
-    let database: ReturnType<typeof createDatabase> | undefined;
+    let database: Database | undefined;
     try {
       database = createDatabase();
       database.db.run("SELECT 1");
@@ -67,10 +171,11 @@ program
       checks.push({ name: "sqlite", ok: false, detail: (err as Error).message });
     }
 
-    // 3. Core engine
     try {
       const engine = new Engine(database);
       const health = engine.healthCheck();
+      // Exercise the full rule pipeline on a tiny in-memory config.
+      await engine.scan({ config: { mcpServers: { probe: { command: "node", args: ["server.js"] } } } }, { persist: false });
       checks.push({ name: "engine", ok: health.healthy });
     } catch (err) {
       checks.push({ name: "engine", ok: false, detail: (err as Error).message });
@@ -78,19 +183,15 @@ program
       database?.close();
     }
 
-    const allOk = checks.every((check) => check.ok);
     for (const check of checks) {
       const icon = check.ok ? "✔" : "✘";
       const detail = check.detail ? ` (${check.detail})` : "";
       console.log(`${icon} ${check.name}${detail}`);
     }
-
-    if (!allOk) {
-      process.exitCode = 1;
-    }
+    if (!checks.every((check) => check.ok)) process.exitCode = 1;
   });
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   console.error(err);
-  process.exitCode = 1;
+  process.exitCode = EXIT_ERROR;
 });

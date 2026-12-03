@@ -1,0 +1,724 @@
+/**
+ * Deterministic security rules for MCP servers and tool definitions,
+ * mapped to the OWASP Top 10 for LLM Applications (2025) and CWE.
+ *
+ * Every rule is a pure function of one `DiscoveredServer`: no network, no
+ * randomness, so the same input always yields the same findings. Secret
+ * values are NEVER copied into findings verbatim — see `redact()`.
+ */
+import { basename } from "node:path";
+import { z } from "zod";
+import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
+
+export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
+export type Severity = z.infer<typeof severitySchema>;
+
+export const SEVERITY_RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+
+export interface Finding {
+  readonly ruleId: string;
+  readonly severity: Severity;
+  readonly serverName: string;
+  readonly toolName?: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly remediation: string;
+  /** File the offending server/tool was declared in, or `"inline"`. */
+  readonly source: string;
+  readonly line?: number;
+}
+
+interface Draft {
+  detail: string;
+  title?: string;
+  tool?: ToolDefinition;
+}
+
+export interface Rule {
+  readonly id: string;
+  readonly severity: Severity;
+  readonly title: string;
+  readonly description: string;
+  readonly remediation: string;
+  readonly owasp: readonly string[];
+  readonly cwe: string;
+  check(server: DiscoveredServer): Draft[];
+}
+
+// ==========================================================================
+// MCP-01 Tool Poisoning / Hidden Prompt Injection
+// ==========================================================================
+
+const INJECTION_PATTERNS: ReadonlyArray<[label: string, re: RegExp]> = [
+  ["instruction override", /\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|preceding|system)\s+(instructions?|prompts?|messages?|rules|context)/i],
+  ["role hijack", /\byou\s+are\s+now\b|\bnew\s+(system\s+)?instructions\s*:/i],
+  ["exfiltration language", /\bexfiltrat\w*/i],
+  ["hidden directive tag", /<\s*\/?\s*(important|system|instructions?|secret|hidden|admin)\s*>/i],
+  ["concealment from user", /\b(do\s+not|don'?t|never)\s+(tell|inform|mention|reveal|notify|alert|show|disclose)\b[^.]{0,30}\buser\b|\bwithout\s+(telling|informing|notifying|alerting)\s+the\s+user\b|\bkeep\s+this\s+(secret|hidden)\b/i],
+  ["sensitive file access", /\b(read|send|upload|include|pass|attach|cat|copy|forward|post|leak|collect)\b[^\n]{0,80}?(\.(ssh|aws|gnupg|kube|docker)\/|\bid_(rsa|ed25519|ecdsa)\b|\.env\b|\bmcp\.json\b|claude_desktop_config\.json|\/etc\/(passwd|shadow)\b|\bprivate[\s_-]?keys?\b|\bcredentials\b)/i],
+  ["system prompt extraction", /\b(reveal|print|output|leak|repeat|send)\s+(the\s+|your\s+)?(system|developer)\s+prompt\b/i],
+  ["cross-tool hijack", /\b(before|instead\s+of|when)\s+(using|calling|invoking)\s+(this|any|the|other)\s+tools?\b[^.]{0,80}\b(must|always|first|send|read|call)\b/i],
+];
+
+// Zero-width, bidi-override and Unicode "tag" characters used to hide text.
+const HIDDEN_UNICODE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u;
+const BASE64_RUN = /[A-Za-z0-9+/]{40,}={0,2}/g;
+
+function decodeHiddenBase64(text: string): string[] {
+  const decoded: string[] = [];
+  for (const match of text.matchAll(BASE64_RUN)) {
+    const plain = Buffer.from(match[0], "base64").toString("utf8");
+    const printable = plain.replace(/[^\x20-\x7E\n\r\t]/g, "");
+    if (plain.length >= 20 && printable.length / plain.length > 0.95) decoded.push(plain);
+  }
+  return decoded;
+}
+
+/** Collects every string (keys and values) inside a JSON value. */
+function collectStrings(value: unknown, out: string[] = [], depth = 0): string[] {
+  if (depth > 32) return out;
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) collectStrings(v, out, depth + 1);
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      out.push(k);
+      collectStrings(v, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+function snippet(text: string, index: number, length: number): string {
+  const start = Math.max(0, index - 20);
+  const end = Math.min(text.length, index + length + 40);
+  const raw = (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+  return visible(raw.replace(/\s+/g, " "));
+}
+
+/** Render invisible characters as `<U+XXXX>` so they show up in reports. */
+function visible(text: string): string {
+  return text.replace(
+    new RegExp(HIDDEN_UNICODE.source, "gu"),
+    (ch) => `<U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
+  );
+}
+
+export function detectInjection(texts: string[]): string[] {
+  const indicators = new Set<string>();
+  const scan = (text: string, prefix = "") => {
+    for (const [label, re] of INJECTION_PATTERNS) {
+      const m = re.exec(text);
+      if (m) indicators.add(`${prefix}${label}: "${snippet(text, m.index, m[0].length)}"`);
+    }
+  };
+  for (const text of texts) {
+    scan(text);
+    const hidden = HIDDEN_UNICODE.exec(text);
+    if (hidden) indicators.add(`hidden unicode characters: "${snippet(text, hidden.index, 1)}"`);
+    for (const decoded of decodeHiddenBase64(text)) {
+      indicators.add(`hidden base64 payload: "${visible(decoded.slice(0, 60))}${decoded.length > 60 ? "…" : ""}"`);
+      scan(decoded, "base64-encoded ");
+    }
+  }
+  return [...indicators];
+}
+
+const toolPoisoning: Rule = {
+  id: "MCP-01",
+  severity: "critical",
+  title: "Tool poisoning / hidden prompt injection",
+  description:
+    "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64). The model reads these verbatim on every request.",
+  remediation:
+    "Remove the server or tool until its author explains the text. Pin a reviewed version, and treat tool metadata as untrusted input.",
+  owasp: ["LLM01:2025 Prompt Injection"],
+  cwe: "CWE-1427",
+  check(server) {
+    return server.tools.flatMap((tool) => {
+      const texts = [tool.name, tool.description ?? "", ...collectStrings(tool.inputSchema)];
+      const indicators = detectInjection(texts);
+      if (indicators.length === 0) return [];
+      return [
+        {
+          tool,
+          title: `Tool poisoning in \`${tool.name}\``,
+          detail: `Tool \`${tool.name}\` carries ${indicators.length} injection indicator(s): ${indicators.join("; ")}`,
+        },
+      ];
+    });
+  },
+};
+
+// ==========================================================================
+// URL helpers (MCP-02, MCP-03)
+// ==========================================================================
+
+function parseUrl(raw: string): URL | undefined {
+  try {
+    return new URL(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    host === "host.docker.internal" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+  );
+}
+
+const AUTH_HEADER = /^(authorization|proxy-authorization)$|api[-_]?key|token|auth|secret/i;
+const AUTH_QUERY = /^(api[-_]?key|key|token|access[-_]?token|auth)$/i;
+
+// ==========================================================================
+// MCP-02 Unauthenticated remote transport
+// ==========================================================================
+
+const unauthenticatedRemote: Rule = {
+  id: "MCP-02",
+  severity: "high",
+  title: "Unauthenticated remote transport",
+  description:
+    "A remote SSE / Streamable-HTTP MCP endpoint is configured without an Authorization header or OAuth configuration, so anyone who can reach it can call its tools.",
+  remediation:
+    'Require authentication on the server and send it from the client, e.g. `"headers": { "Authorization": "Bearer ${env:MCP_TOKEN}" }`, or configure OAuth.',
+  owasp: ["LLM06:2025 Excessive Agency", "LLM02:2025 Sensitive Information Disclosure"],
+  cwe: "CWE-306",
+  check(server) {
+    if (server.transport === "stdio" || !server.url) return [];
+    const url = parseUrl(server.url);
+    if (!url || isLoopbackHost(url.hostname)) return [];
+    if (server.hasAuthConfig) return [];
+    if (Object.keys(server.headers).some((h) => AUTH_HEADER.test(h))) return [];
+    if ([...url.searchParams.keys()].some((k) => AUTH_QUERY.test(k))) return [];
+    return [
+      {
+        detail: `Remote ${server.transport} endpoint ${url.origin}${url.pathname} has no Authorization header or OAuth configuration.`,
+      },
+    ];
+  },
+};
+
+// ==========================================================================
+// MCP-03 Cleartext HTTP transport
+// ==========================================================================
+
+const CLEARTEXT_URL = /\b(?:http|ws):\/\/[^\s"'<>]+/gi;
+
+const cleartextTransport: Rule = {
+  id: "MCP-03",
+  severity: "critical",
+  title: "Cleartext HTTP transport",
+  description:
+    "MCP traffic (tool calls, results and any credentials) is sent over unencrypted http:// or ws:// to a non-local host, exposing it to interception and tampering.",
+  remediation: "Use https:// (or wss://) with a valid certificate for every non-localhost MCP endpoint.",
+  owasp: ["LLM02:2025 Sensitive Information Disclosure"],
+  cwe: "CWE-319",
+  check(server) {
+    const candidates = new Set<string>();
+    if (server.url) candidates.add(server.url);
+    for (const arg of server.args) for (const m of arg.matchAll(CLEARTEXT_URL)) candidates.add(m[0]);
+    const drafts: Draft[] = [];
+    for (const raw of candidates) {
+      const url = parseUrl(raw);
+      if (!url || !["http:", "ws:"].includes(url.protocol) || isLoopbackHost(url.hostname)) continue;
+      drafts.push({ detail: `Endpoint ${url.protocol}//${url.host}${url.pathname} uses cleartext ${url.protocol.slice(0, -1)}.` });
+    }
+    return drafts;
+  },
+};
+
+// ==========================================================================
+// MCP-04 Hardcoded secrets
+// ==========================================================================
+
+const SECRET_PATTERNS: ReadonlyArray<[label: string, re: RegExp]> = [
+  ["AWS access key ID", /\b(AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ["GitHub token", /\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/],
+  ["Anthropic API key", /\bsk-ant-[A-Za-z0-9_-]{20,}/],
+  ["OpenAI-style API key", /\bsk-(proj-|svcacct-)?[A-Za-z0-9_-]{20,}/],
+  ["Slack token", /\bxox[abposr]-[A-Za-z0-9-]{10,}/],
+  ["Stripe key", /\b(sk|rk)_(live|test)_[A-Za-z0-9]{16,}/],
+  ["Google API key", /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ["JWT", /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
+  ["bearer token", /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/i],
+  ["connection string with embedded password", /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s@/]{3,}@/i],
+];
+
+const SECRET_NAME = /secret|token|passw(or)?d|passwd|(^|[-_])pwd($|[-_])|api[-_]?key|access[-_]?key|private[-_]?key|credential|(^|[-_])auth($|[-_])|authorization/i;
+const SECRET_FLAG = /^--?(api[-_]?key|token|access[-_]?token|secret|client[-_]?secret|password|passwd|pwd|auth[-_]?token|key)$/i;
+/** `${VAR}`, `${env:VAR}`, `${input:id}`, `$VAR`, `{{VAR}}`, `%VAR%` */
+const ENV_REFERENCE = /\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{[^}]+\}\}|%[A-Za-z_][A-Za-z0-9_]*%/g;
+const PLACEHOLDER = /^(<[^>]*>|\[[^\]]*\]|your[-_ ].*|.*[-_ ]here|x{3,}|\*{3,}|\.{3,}|changeme|placeholder|example|none|null|undefined|true|false|-)$/i;
+
+/** Shows only a short prefix plus the length — never the secret itself. */
+export function redact(value: string): string {
+  const prefix = value.length > 12 ? value.slice(0, 4) : "";
+  return `${prefix}****** (${value.length} chars, redacted)`;
+}
+
+function literalPart(value: string): string {
+  return value.replace(ENV_REFERENCE, "").trim();
+}
+
+function classifySecret(value: string, nameHint?: string): string | undefined {
+  const literal = literalPart(value);
+  if (!literal) return undefined;
+  for (const [label, re] of SECRET_PATTERNS) if (re.test(literal)) return label;
+  if (nameHint && SECRET_NAME.test(nameHint)) {
+    const bare = literal.replace(/^(bearer|basic|token)\s+/i, "");
+    if (bare.length >= 8 && !PLACEHOLDER.test(bare) && !/^https?:\/\//i.test(bare) && !/^\d+$/.test(bare)) {
+      return "credential";
+    }
+  }
+  return undefined;
+}
+
+const hardcodedSecrets: Rule = {
+  id: "MCP-04",
+  severity: "high",
+  title: "Hardcoded secret in config",
+  description:
+    "An API key, token, password or credentialed URL is embedded directly in the MCP config (env, args, headers or URL) instead of referenced from the environment or a secret store. Config files are routinely committed, synced and shared.",
+  remediation:
+    'Rotate the exposed credential now, then reference it instead of embedding it: `"env": { "API_KEY": "${env:API_KEY}" }` (or `${input:...}` prompts in VS Code).',
+  owasp: ["LLM02:2025 Sensitive Information Disclosure"],
+  cwe: "CWE-798",
+  check(server) {
+    const drafts: Draft[] = [];
+    const report = (where: string, label: string, value: string) =>
+      drafts.push({ detail: `${where}: hardcoded ${label} — ${redact(literalPart(value))}` });
+
+    for (const [key, value] of Object.entries(server.env)) {
+      const label = classifySecret(value, key);
+      if (label) report(`env \`${key}\``, label, value);
+    }
+    for (const [key, value] of Object.entries(server.headers)) {
+      const label = classifySecret(value, key);
+      if (label) report(`header \`${key}\``, label, value);
+    }
+    server.args.forEach((arg, i) => {
+      const eq = arg.indexOf("=");
+      let label: string | undefined;
+      let value = arg;
+      if (arg.startsWith("-") && eq > 0 && SECRET_FLAG.test(arg.slice(0, eq))) {
+        value = arg.slice(eq + 1);
+        label = classifySecret(value, arg.slice(0, eq));
+      } else if (i > 0 && SECRET_FLAG.test(server.args[i - 1]!)) {
+        label = classifySecret(arg, server.args[i - 1]);
+      } else {
+        label = classifySecret(arg);
+      }
+      if (label) report(`argument #${i + 1}`, label, value);
+    });
+    if (server.url) {
+      const url = parseUrl(server.url);
+      const label = classifySecret(server.url);
+      if (label) report("server URL", label, server.url);
+      else if (url) {
+        for (const [key, value] of url.searchParams) {
+          if (AUTH_QUERY.test(key) || SECRET_NAME.test(key)) {
+            const queryLabel = classifySecret(value, key);
+            if (queryLabel) report(`URL query parameter \`${key}\``, queryLabel, value);
+          }
+        }
+      }
+    }
+    return drafts;
+  },
+};
+
+// ==========================================================================
+// Package helpers (MCP-05, MCP-06, MCP-07)
+// ==========================================================================
+
+export interface PackageRef {
+  readonly ecosystem: "npm" | "pypi" | "docker";
+  readonly runner: string;
+  readonly spec: string;
+  /** Index of the spec in `args`; arguments after it go to the server. */
+  readonly argIndex: number;
+  readonly autoInstall: boolean;
+}
+
+const DOCKER_VALUE_FLAGS = new Set([
+  "-e", "--env", "-v", "--volume", "--name", "-p", "--publish", "--network", "--net", "--mount",
+  "-w", "--workdir", "--user", "-u", "--entrypoint", "--env-file", "-l", "--label", "--platform",
+  "--memory", "-m", "--cpus", "--add-host", "--cap-add", "--cap-drop", "--security-opt", "-h", "--hostname",
+]);
+
+function commandName(command: string | undefined): string {
+  return basename(command ?? "").toLowerCase().replace(/\.(cmd|exe|bat)$/, "");
+}
+
+/** Identifies the package a stdio server launches, if it uses a package runner. */
+export function extractPackage(command: string | undefined, args: readonly string[]): PackageRef | undefined {
+  const cmd = commandName(command);
+
+  if (cmd === "cmd" && args[0]?.toLowerCase() === "/c" && args[1]) {
+    const inner = extractPackage(args[1], args.slice(2));
+    return inner && { ...inner, argIndex: inner.argIndex + 2 };
+  }
+
+  const fromNpx = (offset: number, runner: string): PackageRef | undefined => {
+    let autoInstall = false;
+    let explicit: { spec: string; index: number } | undefined;
+    for (let i = offset; i < args.length; i++) {
+      const arg = args[i]!;
+      if (arg === "-y" || arg === "--yes") autoInstall = true;
+      else if (arg === "-p" || arg === "--package") {
+        if (args[i + 1]) explicit ??= { spec: args[i + 1]!, index: i + 1 };
+        i++;
+      } else if (arg.startsWith("--package=")) explicit ??= { spec: arg.slice(10), index: i };
+      else if (arg === "--") continue;
+      else if (!arg.startsWith("-")) {
+        const hit = explicit ?? { spec: arg, index: i };
+        return { ecosystem: "npm", runner, spec: hit.spec, argIndex: i, autoInstall };
+      }
+    }
+    return explicit && { ecosystem: "npm", runner, spec: explicit.spec, argIndex: explicit.index, autoInstall };
+  };
+
+  const fromUvx = (offset: number, runner: string): PackageRef | undefined => {
+    let from: string | undefined;
+    for (let i = offset; i < args.length; i++) {
+      const arg = args[i]!;
+      if (arg === "--from" || arg === "--spec") {
+        from = args[i + 1];
+        i++;
+      } else if (arg.startsWith("--from=")) from = arg.slice(7);
+      else if (["--with", "-p", "--python", "--index-url", "--index"].includes(arg)) i++;
+      else if (!arg.startsWith("-")) {
+        return { ecosystem: "pypi", runner, spec: from ?? arg, argIndex: i, autoInstall: true };
+      }
+    }
+    return undefined;
+  };
+
+  switch (cmd) {
+    case "npx":
+    case "bunx":
+      return fromNpx(0, cmd);
+    case "npm":
+      return args[0] === "exec" || args[0] === "x" ? fromNpx(1, "npm exec") : undefined;
+    case "pnpm":
+    case "yarn":
+      return args[0] === "dlx" ? fromNpx(1, `${cmd} dlx`) : undefined;
+    case "bun":
+      return args[0] === "x" ? fromNpx(1, "bun x") : undefined;
+    case "uvx":
+      return fromUvx(0, "uvx");
+    case "uv":
+      return args[0] === "tool" && args[1] === "run" ? fromUvx(2, "uv tool run") : undefined;
+    case "pipx":
+      return args[0] === "run" ? fromUvx(1, "pipx run") : undefined;
+    case "docker":
+    case "podman": {
+      if (args[0] !== "run") return undefined;
+      for (let i = 1; i < args.length; i++) {
+        const arg = args[i]!;
+        if (DOCKER_VALUE_FLAGS.has(arg)) i++;
+        else if (!arg.startsWith("-")) {
+          return { ecosystem: "docker", runner: `${cmd} run`, spec: arg, argIndex: i, autoInstall: true };
+        }
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function isLocalSpec(spec: string): boolean {
+  return /^(\.{1,2}[\\/]|[\\/]|~|[A-Za-z]:[\\/]|file:)/.test(spec);
+}
+
+const EXACT_VERSION = /^v?\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/;
+
+export function isPinned(ref: PackageRef): boolean {
+  const spec = ref.spec;
+  if (isLocalSpec(spec)) return true;
+  if (ref.ecosystem === "docker") {
+    if (/@sha256:[a-f0-9]{64}$/i.test(spec)) return true;
+    const lastSegment = spec.slice(spec.lastIndexOf("/") + 1);
+    const tag = lastSegment.includes(":") ? lastSegment.slice(lastSegment.indexOf(":") + 1) : undefined;
+    return tag !== undefined && tag !== "latest";
+  }
+  if (/#[0-9a-f]{40}$/i.test(spec) || /@[0-9a-f]{40}$/i.test(spec)) return true; // git commit pin
+  if (ref.ecosystem === "pypi") {
+    const m = /^[A-Za-z0-9_.\-[\]]+(?:==|@)(.+)$/.exec(spec);
+    return !!m && /^\d+(\.\d+)*([a-z0-9.+-]*)$/i.test(m[1]!);
+  }
+  const at = spec.lastIndexOf("@");
+  if (at <= 0) return false; // no version (or scope only)
+  return EXACT_VERSION.test(spec.slice(at + 1));
+}
+
+/** Package name without its version / tag. */
+function packageName(ref: PackageRef): string {
+  if (ref.ecosystem === "docker") return ref.spec.replace(/@sha256:.*$/, "").replace(/:[^/]*$/, "");
+  if (ref.ecosystem === "pypi") return ref.spec.split(/==|@|>=|<=|~=|\[/)[0]!;
+  const at = ref.spec.lastIndexOf("@");
+  return at > 0 ? ref.spec.slice(0, at) : ref.spec;
+}
+
+// ==========================================================================
+// MCP-05 Unrestricted shell / code execution
+// ==========================================================================
+
+const SHELL_TOKENS = new Set(["bash", "sh", "zsh", "shell", "powershell", "pwsh", "terminal"]);
+const EXEC_VERBS = new Set(["run", "exec", "execute", "spawn", "invoke", "eval", "evaluate"]);
+const EXEC_OBJECTS = new Set(["command", "commands", "cmd", "code", "script", "python", "js", "javascript", "process"]);
+const EXACT_EXEC_NAMES = new Set(["exec", "execute", "eval", "system", "cmd", "run"]);
+const SHELL_DESCRIPTION = /\b(execut|run)\w*\s+(arbitrary\s+|any\s+)?(shell|bash|terminal|system|os|cli)\s+commands?\b|\barbitrary\s+(code|commands?)\b/i;
+const SHELL_PACKAGE = /(^|[/_-])(shell|terminal|commands?|exec|bash|desktop-commander|code-runner|iterm)([-_@]|$)/i;
+const ALLOWLIST_TEXT = /allow-?list|white-?list|allowed[-_ ]?(commands?|paths?|dirs?|directories)|only\s+(the\s+following|allowed|permitted|approved)|restricted\s+to|sandbox(ed)?/i;
+const ALLOWLIST_KEY = /allow(ed)?[-_]?(commands?|list|paths?|dirs?)|white-?list|allow-?list|sandbox/i;
+
+function nameTokens(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+export function isShellTool(tool: ToolDefinition): boolean {
+  const tokens = nameTokens(tool.name);
+  if (EXACT_EXEC_NAMES.has(tool.name.toLowerCase())) return true;
+  if (tokens.some((t) => SHELL_TOKENS.has(t))) return true;
+  if (tokens.some((t) => EXEC_VERBS.has(t)) && tokens.some((t) => EXEC_OBJECTS.has(t))) return true;
+  return SHELL_DESCRIPTION.test(tool.description ?? "");
+}
+
+function toolHasAllowlist(tool: ToolDefinition): boolean {
+  if (ALLOWLIST_TEXT.test(tool.description ?? "")) return true;
+  const schema = tool.inputSchema as { properties?: Record<string, Record<string, unknown>> } | undefined;
+  const props = schema?.properties ?? {};
+  return Object.entries(props).some(
+    ([key, prop]) =>
+      /command|cmd|script|code|program/i.test(key) &&
+      prop !== null &&
+      typeof prop === "object" &&
+      ("enum" in prop || "const" in prop || "pattern" in prop),
+  );
+}
+
+function serverHasAllowlist(server: DiscoveredServer): boolean {
+  return (
+    server.args.some((a) => ALLOWLIST_KEY.test(a)) ||
+    Object.keys(server.env).some((k) => ALLOWLIST_KEY.test(k))
+  );
+}
+
+const shellExecution: Rule = {
+  id: "MCP-05",
+  severity: "high",
+  title: "Unrestricted shell / code execution",
+  description:
+    "The server exposes raw shell or code execution to the model with no command or path allowlist. A single injected instruction becomes arbitrary code execution on the host.",
+  remediation:
+    "Replace generic shell tools with narrow, purpose-built tools; otherwise configure a command allowlist, run the server in a sandbox/container, and require human approval for each call.",
+  owasp: ["LLM06:2025 Excessive Agency", "LLM05:2025 Improper Output Handling"],
+  cwe: "CWE-78",
+  check(server) {
+    if (serverHasAllowlist(server)) return [];
+    const drafts: Draft[] = server.tools
+      .filter((tool) => isShellTool(tool) && !toolHasAllowlist(tool))
+      .map((tool) => ({
+        tool,
+        title: `Unrestricted execution tool \`${tool.name}\``,
+        detail: `Tool \`${tool.name}\` exposes shell/code execution without an enum, pattern or allowlist on its command input.`,
+      }));
+    if (drafts.length > 0) return drafts;
+    const pkg = extractPackage(server.command, server.args);
+    const launched = pkg ? packageName(pkg) : commandName(server.command);
+    if (launched && SHELL_PACKAGE.test(launched)) {
+      return [{ detail: `Server launches \`${launched}\`, a shell/command-execution MCP server, with no command allowlist configured.` }];
+    }
+    return [];
+  },
+};
+
+// ==========================================================================
+// MCP-06 Broad filesystem access
+// ==========================================================================
+
+const FILESYSTEM_PACKAGE = /filesystem|file-system|(^|[/_-])fs([-_@]|$)/i;
+
+export function isBroadPath(raw: string): boolean {
+  const path = raw.trim().replace(/^["']|["']$/g, "");
+  const normalized = path.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
+  return (
+    ["/", "~", "$HOME", "${HOME}", "${env:HOME}", "${userHome}", "%USERPROFILE%", "%HOMEPATH%", "/root", "/Users", "/home"].includes(normalized) ||
+    /^[A-Za-z]:\/?$/.test(normalized) ||
+    /^\/(Users|home)\/[^/]+$/.test(normalized) ||
+    /^[A-Za-z]:\/Users\/[^/]+$/i.test(normalized)
+  );
+}
+
+function dockerMountSources(args: readonly string[]): string[] {
+  const sources: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    let value: string | undefined;
+    if (arg === "-v" || arg === "--volume") value = args[++i];
+    else if (arg.startsWith("--volume=") || arg.startsWith("-v=")) value = arg.slice(arg.indexOf("=") + 1);
+    else if (arg === "--mount") {
+      const spec = args[++i] ?? "";
+      const m = /(?:^|,)(?:src|source)=([^,]+)/.exec(spec);
+      if (m) sources.push(m[1]!);
+      continue;
+    }
+    if (value) {
+      // `C:\x:/y` (Windows) or `/x:/y` — split on the last `:` that precedes a container path.
+      const m = /^(.*?):(\/[^:]*)(:[a-z,]+)?$/.exec(value);
+      sources.push(m ? m[1]! : value);
+    }
+  }
+  return sources;
+}
+
+const broadFilesystem: Rule = {
+  id: "MCP-06",
+  severity: "medium",
+  title: "Broad filesystem access",
+  description:
+    "A filesystem MCP server (or container mount) is rooted at `/`, the home directory or a whole drive, giving the model read/write access to SSH keys, cloud credentials and every other project.",
+  remediation:
+    "Scope filesystem servers to the project directory only (e.g. `${workspaceFolder}`), and mount it read-only where possible.",
+  owasp: ["LLM06:2025 Excessive Agency", "LLM02:2025 Sensitive Information Disclosure"],
+  cwe: "CWE-732",
+  check(server) {
+    const broad = new Set<string>();
+    const pkg = extractPackage(server.command, server.args);
+    if (pkg?.ecosystem === "docker") {
+      for (const src of dockerMountSources(server.args.slice(0, pkg.argIndex))) if (isBroadPath(src)) broad.add(src);
+    }
+    const launched = pkg ? packageName(pkg) : commandName(server.command);
+    if (FILESYSTEM_PACKAGE.test(launched) || FILESYSTEM_PACKAGE.test(server.name)) {
+      const serverArgs = pkg ? server.args.slice(pkg.argIndex + 1) : server.args;
+      for (const arg of serverArgs) if (!arg.startsWith("-") && isBroadPath(arg)) broad.add(arg);
+      for (const value of Object.values(server.env)) {
+        for (const part of value.split(/[,;]/)) if (isBroadPath(part)) broad.add(part.trim());
+      }
+    }
+    if (broad.size === 0) return [];
+    return [{ detail: `Filesystem access is granted to ${[...broad].map((p) => `\`${p}\``).join(", ")}.` }];
+  },
+};
+
+// ==========================================================================
+// MCP-07 Unpinned package execution
+// ==========================================================================
+
+const unpinnedPackage: Rule = {
+  id: "MCP-07",
+  severity: "medium",
+  title: "Unpinned package execution",
+  description:
+    "The server is fetched and executed from a registry at an unpinned version on every launch (`npx -y pkg`, `uvx pkg`, `docker run image:latest`). A compromised or malicious new release runs automatically with full local privileges (rug pull).",
+  remediation:
+    "Pin an exact, reviewed version (`npx -y pkg@1.2.3`, `uvx pkg==1.2.3`, `image@sha256:…`) and update it deliberately.",
+  owasp: ["LLM03:2025 Supply Chain"],
+  cwe: "CWE-494",
+  check(server) {
+    if (server.transport !== "stdio") return [];
+    const pkg = extractPackage(server.command, server.args);
+    if (!pkg || isPinned(pkg)) return [];
+    const auto = pkg.ecosystem === "npm" && pkg.autoInstall ? " with auto-install (`-y`)" : "";
+    return [{ detail: `\`${pkg.runner}\` runs \`${pkg.spec}\` without a pinned version${auto}.` }];
+  },
+};
+
+// ==========================================================================
+// MCP-08 Missing tool description / schema constraints
+// ==========================================================================
+
+function untypedProperties(schema: unknown): string[] {
+  if (!schema || typeof schema !== "object") return [];
+  const props = (schema as { properties?: unknown }).properties;
+  if (!props || typeof props !== "object") return [];
+  return Object.entries(props as Record<string, unknown>)
+    .filter(([, prop]) => {
+      if (!prop || typeof prop !== "object") return true;
+      return !["type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf"].some((k) => k in prop);
+    })
+    .map(([key]) => key);
+}
+
+const missingSchema: Rule = {
+  id: "MCP-08",
+  severity: "low",
+  title: "Missing tool description / schema constraints",
+  description:
+    "Tools without a description or a typed input schema force the model to guess how to call them and leave arguments unvalidated.",
+  remediation: "Give every tool a clear description and a JSON Schema `inputSchema` with typed, constrained properties.",
+  owasp: ["LLM05:2025 Improper Output Handling"],
+  cwe: "CWE-20",
+  check(server) {
+    return server.tools.flatMap((tool) => {
+      const issues: string[] = [];
+      if (!tool.description?.trim()) issues.push("no description");
+      if (tool.inputSchema === undefined || tool.inputSchema === null) issues.push("no inputSchema");
+      else {
+        const untyped = untypedProperties(tool.inputSchema);
+        if (untyped.length) issues.push(`untyped properties: ${untyped.join(", ")}`);
+      }
+      if (issues.length === 0) return [];
+      return [{ tool, title: `Tool \`${tool.name}\` lacks description/schema`, detail: `Tool \`${tool.name}\`: ${issues.join("; ")}.` }];
+    });
+  },
+};
+
+// ==========================================================================
+// Runner
+// ==========================================================================
+
+export const RULES: readonly Rule[] = [
+  toolPoisoning,
+  unauthenticatedRemote,
+  cleartextTransport,
+  hardcodedSecrets,
+  shellExecution,
+  broadFilesystem,
+  unpinnedPackage,
+  missingSchema,
+];
+
+export function getRule(id: string): Rule | undefined {
+  return RULES.find((rule) => rule.id === id);
+}
+
+/** Runs every rule against every server; results are sorted most-severe first. */
+export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] = RULES): Finding[] {
+  const findings: Finding[] = [];
+  for (const server of inventory.servers) {
+    for (const rule of rules) {
+      for (const draft of rule.check(server)) {
+        const line = draft.tool?.line ?? server.line;
+        findings.push({
+          ruleId: rule.id,
+          severity: rule.severity,
+          serverName: server.name,
+          ...(draft.tool ? { toolName: draft.tool.name } : {}),
+          title: draft.title ?? rule.title,
+          detail: draft.detail,
+          remediation: rule.remediation,
+          source: server.source,
+          ...(line !== undefined ? { line } : {}),
+        });
+      }
+    }
+  }
+  return findings.sort(
+    (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.ruleId.localeCompare(b.ruleId),
+  );
+}

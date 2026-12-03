@@ -11,6 +11,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().max(65535).default(8080),
   DATA_DIR: z.string().min(1).default("./data"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  /**
+   * `POST /v1/scan` with `{ "path" }` may only read inside this directory
+   * (default: the server's working directory), so the API can't be used to
+   * probe arbitrary files on the host.
+   */
+  SCAN_ROOT: z.string().min(1).optional(),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

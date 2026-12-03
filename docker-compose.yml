@@ -1,9 +1,9 @@
 services:
-  chassis:
+  agentward:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oss-launch-chassis:local
+    image: agentward:local
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -12,7 +12,7 @@ services:
       DATA_DIR: "/data"
       LOG_LEVEL: "info"
     volumes:
-      - chassis-data:/data
+      - agentward-data:/data
 
 volumes:
-  chassis-data:
+  agentward-data:

@@ -14,7 +14,7 @@ describe("GET /health", () => {
   let database: Database;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), "chassis-smoke-"));
+    tmpDir = mkdtempSync(join(tmpdir(), "agentward-smoke-"));
     database = createDatabase(tmpDir);
   });
 
@@ -34,48 +34,9 @@ describe("GET /health", () => {
   });
 });
 
-describe("POST /v1/execute", () => {
-  let tmpDir: string;
-  let database: Database;
-
-  beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), "chassis-smoke-"));
-    database = createDatabase(tmpDir);
-  });
-
-  afterEach(() => {
-    database.close();
-    rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  it("accepts valid input and returns a result", async () => {
-    const app = createApp({ database });
-    const res = await app.request("/v1/execute", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ input: "hello" }),
-    });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toMatchObject({ ok: true, output: "processed: hello" });
-  });
-
-  it("rejects invalid input with 400", async () => {
-    const app = createApp({ database });
-    const res = await app.request("/v1/execute", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ input: "" }),
-    });
-
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("chassis doctor", () => {
+describe("agentward doctor", () => {
   it("passes all checks against a scratch DATA_DIR", () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "chassis-doctor-"));
+    const tmpDir = mkdtempSync(join(tmpdir(), "agentward-doctor-"));
     try {
       const output = execFileSync(
         process.execPath,

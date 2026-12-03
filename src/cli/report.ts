@@ -1,0 +1,134 @@
+/**
+ * Human-readable terminal output. Colors come from `node:util` styleText,
+ * which automatically drops them when stdout isn't a TTY or NO_COLOR is set.
+ */
+import { relative } from "node:path";
+import { styleText } from "node:util";
+import type { ScanResult, ScanSummary } from "../core/engine.js";
+import type { Severity } from "../core/rules.js";
+
+type Style = Parameters<typeof styleText>[0];
+
+const SEVERITY_STYLE: Record<Severity, Style> = {
+  critical: ["bold", "white", "bgRed"],
+  high: ["bold", "red"],
+  medium: ["yellow"],
+  low: ["cyan"],
+};
+
+const GRADE_STYLE: Record<string, Style> = {
+  A: ["bold", "green"],
+  B: ["bold", "green"],
+  C: ["bold", "yellow"],
+  D: ["bold", "red"],
+  F: ["bold", "white", "bgRed"],
+};
+
+const paint = (style: Style, text: string) => styleText(style, text);
+const dim = (text: string) => paint("dim", text);
+
+function truncate(text: string, width: number): string {
+  if (width <= 1) return "";
+  return text.length <= width ? text : `${text.slice(0, width - 1)}…`;
+}
+
+function displayPath(path: string): string {
+  if (path === "inline" || path === "stdin") return path;
+  const rel = relative(process.cwd(), path);
+  return rel === "" ? "." : rel.startsWith("..") ? path : rel;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function countsLine(counts: ScanResult["counts"]): string {
+  return [
+    paint(SEVERITY_STYLE.critical, ` ${counts.critical} critical `),
+    paint(SEVERITY_STYLE.high, `${counts.high} high`),
+    paint(SEVERITY_STYLE.medium, `${counts.medium} medium`),
+    paint(SEVERITY_STYLE.low, `${counts.low} low`),
+  ].join(dim(" · "));
+}
+
+export function renderScan(result: ScanResult, width = process.stdout.columns ?? 100): string {
+  const out: string[] = [];
+  const { inventory } = result;
+
+  out.push("");
+  out.push(
+    `${paint("bold", "agentward")} ${dim("›")} ${displayPath(result.target)}  ${dim(
+      `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}`,
+    )}`,
+  );
+  for (const source of inventory.sources) out.push(dim(`  ↳ ${displayPath(source)}`));
+  for (const error of inventory.errors) {
+    out.push(paint("yellow", `  ! ${displayPath(error.source)}: ${error.message}`));
+  }
+  out.push("");
+
+  if (inventory.serverCount === 0) {
+    out.push(
+      paint("yellow", "No MCP servers or tools found.") +
+        dim(" Point agentward at a config file (mcp.json, claude_desktop_config.json, …) or a tools/list JSON."),
+    );
+    out.push("");
+    return out.join("\n");
+  }
+
+  if (result.findings.length === 0) {
+    out.push(paint(["bold", "green"], "✔ No findings."));
+  } else {
+    const sevW = 10;
+    const ruleW = 8;
+    const serverW = Math.min(18, Math.max(6, ...result.findings.map((f) => f.serverName.length)));
+    const titleW = Math.max(20, width - sevW - ruleW - serverW - 10);
+
+    out.push(
+      dim(` ${" SEVERITY".padEnd(sevW)}  ${"RULE".padEnd(ruleW)}  ${"SERVER".padEnd(serverW)}  FINDING`),
+    );
+    for (const f of result.findings) {
+      const sev = paint(SEVERITY_STYLE[f.severity], ` ${f.severity.toUpperCase()} `.padEnd(sevW));
+      out.push(
+        ` ${sev}  ${f.ruleId.padEnd(ruleW)}  ${truncate(f.serverName, serverW).padEnd(serverW)}  ${truncate(f.title, titleW)}`,
+      );
+    }
+
+    out.push("");
+    out.push(paint("bold", "Details"));
+    result.findings.forEach((f, i) => {
+      const where = f.line ? `${displayPath(f.source)}:${f.line}` : displayPath(f.source);
+      out.push(`${dim(`${String(i + 1).padStart(2)}.`)} ${paint(SEVERITY_STYLE[f.severity], f.ruleId)} ${f.title} ${dim(`(${where})`)}`);
+      out.push(`    ${f.detail}`);
+      out.push(`    ${paint("green", "fix:")} ${f.remediation}`);
+    });
+  }
+
+  out.push("");
+  out.push(
+    `${paint("bold", "Score")} ${paint(GRADE_STYLE[result.grade] ?? "bold", ` ${result.score}/100  ${result.grade} `)}   ${countsLine(result.counts)}`,
+  );
+  if (result.id !== undefined) out.push(dim(`Saved as scan #${result.id} · run \`agentward history\` to compare`));
+  out.push("");
+  return out.join("\n");
+}
+
+export function renderHistory(scans: readonly ScanSummary[]): string {
+  if (scans.length === 0) return "No scans recorded yet. Run `agentward scan` first.";
+  const rows = scans.map((s) => ({
+    id: `#${s.id}`,
+    when: s.createdAt.replace("T", " ").slice(0, 19),
+    score: `${s.score}`.padStart(3),
+    grade: s.grade,
+    counts: `${s.counts.critical}/${s.counts.high}/${s.counts.medium}/${s.counts.low}`,
+    target: displayPath(s.target),
+  }));
+  const idW = Math.max(3, ...rows.map((r) => r.id.length));
+  const out = [dim(`${"ID".padEnd(idW)}  ${"WHEN (UTC)".padEnd(19)}  SCORE  GRADE  C/H/M/L    TARGET`)];
+  for (const r of rows) {
+    out.push(
+      `${r.id.padEnd(idW)}  ${r.when.padEnd(19)}  ${r.score}    ${paint(GRADE_STYLE[r.grade] ?? "bold", ` ${r.grade} `)}   ${r.counts.padEnd(9)}  ${r.target}`,
+    );
+  }
+  return out.join("\n");
+}
