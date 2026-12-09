@@ -1,0 +1,25 @@
+name: Backlog proposal
+description: Propose new work for BACKLOG.md (new rule, feature, integration)
+labels: [proposal]
+body:
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Threat or capability rationale
+      description: What attack, incident or user need does this address? Link primary sources.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed scope
+      description: What exactly would change? CLI flags, config keys, rules, files.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Testable acceptance criteria
+      description: How will we know it is done? Include must-trigger and must-not-trigger examples for detections.
+    validations:
+      required: true
