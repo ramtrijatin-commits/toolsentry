@@ -33,3 +33,13 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # End-to-end check of the built CLI binary against the bundled fixtures:
+      # the hardened config must scan clean, the vulnerable one must fail the gate.
+      - name: Built CLI smoke test
+        run: |
+          node dist/cli/index.js scan tests/fixtures/hardened --fail-on low --no-save
+          if node dist/cli/index.js scan tests/fixtures/vulnerable --fail-on high --no-save; then
+            echo "::error::expected the vulnerable fixture to fail --fail-on high"
+            exit 1
+          fi
