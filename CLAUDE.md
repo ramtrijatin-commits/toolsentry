@@ -1,8 +1,10 @@
 # toolsentry — Open-Source Agent & MCP Security Scanner
 
-## Agentic SDLC rules (read first when working autonomously)
-- Work comes from `docs/BACKLOG.md`; the process is in `docs/agentic-sdlc.md`; threat context is in `docs/threat-landscape.md`.
-- One backlog item per branch (`agent/<ID>-<slug>`) and per PR. Never push to `main`, merge, or approve.
+## Agentic SDLC & PR Governance (read first)
+- All planned work lives in [`BACKLOG.md`](BACKLOG.md) as `TS-xx` items grouped by milestone. Implement an item only via **`/work-item <TS-ID>`** (`.claude/commands/work-item.md`): branch `feat/<ts-id>-<slug>` from updated `main` → tests → adversarial review → typecheck/test/build → PR via `gh pr create`.
+- Process and roles: `docs/agentic-sdlc.md`. Threat context: `docs/threat-landscape.md`.
+- One item per branch and per PR. Never push to `main`, merge, approve, or enable auto-merge; a human reviews and merges every PR.
+- Items with status `human` are never implemented by an agent.
 - Never edit protected paths: `.github/`, `.claude/`, `CLAUDE.md`, `docs/agentic-sdlc.md`, `LICENSE`, `ee/LICENSE`.
 - Every change ships with tests. Every new or changed rule ships with a must-trigger fixture, a must-not-trigger fixture, README rule-table and SARIF updates.
 - `npm run typecheck`, `npm test` and `npm run build` must pass. Never weaken, skip or delete a test to make them pass.

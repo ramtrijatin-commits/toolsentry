@@ -1,5 +1,5 @@
 ## Backlog item
-<!-- e.g. B-04 (docs/BACKLOG.md). Write "none" for changes outside the backlog. -->
+<!-- e.g. TS-01 (BACKLOG.md). Write "none" for changes outside the backlog. -->
 
 ## What changed
 

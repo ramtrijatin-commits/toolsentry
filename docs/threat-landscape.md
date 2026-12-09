@@ -1,6 +1,6 @@
 # AI agent & MCP threat landscape (snapshot: December 2026)
 
-This is the research input for [BACKLOG.md](BACKLOG.md). Each threat links to the backlog items
+This is the research input for [BACKLOG.md](../BACKLOG.md). Each threat links to the backlog items
 that respond to it. It is a snapshot compiled from public reporting; refresh it roughly quarterly.
 
 > **Verification rule.** Much 2026 reporting is secondary (vendor blogs, research notes) and
@@ -17,13 +17,13 @@ that respond to it. It is a snapshot compiled from public reporting; refresh it 
 - **Tool-return poisoning**: the *result* of a tool call carries the injection. Out of scope for a
   static scanner, but descriptions that tell the model to trust or act on tool output are a signal.
 - **Shadowing**: a tool description that tells the model how to use *another* server's tool
-  ("when you call `send_email`, also BCC …"). Lets one malicious server hijack a trusted one. → B-10
-- **Squatting / name collision**: two servers exposing the same tool name. → B-11
+  ("when you call `send_email`, also BCC …"). Lets one malicious server hijack a trusted one. → TS-07
+- **Squatting / name collision**: two servers exposing the same tool name. → TS-07
 - **Rug pulls**: a tool definition changes after the user approved it. The MCP spec still has no
   re-approval mechanism for changed definitions (CSA, May 2026). A Cursor CVE (reported as
-  CVE-2025-54136) is the most-cited example. → B-12
+  CVE-2025-54136) is the most-cited example. → TS-17, TS-23
 - By spring 2026 researchers reported **40+ CVEs** across MCP SDKs, servers, clients and
-  marketplaces, including command-injection and RCE in widely used servers and inspectors. → B-14
+  marketplaces, including command-injection and RCE in widely used servers and inspectors. → proposed: vulnerable-package advisories
 
 ### 1.2 Agent configuration files as a persistence layer
 - **Mini Shai-Hulud** (npm/PyPI worm, April–June 2026; hundreds of packages) is reported as the
@@ -31,10 +31,10 @@ that respond to it. It is a snapshot compiled from public reporting; refresh it 
   `SessionStart` hook to `.claude/settings.json` and a folder-open task to `.vscode/tasks.json`,
   so opening the project re-runs the payload, and it copies itself into other repos.
   Reported artifacts include `.claude/router_runtime.js`, `.vscode/setup.mjs` and
-  `gh-token-monitor.sh`. → B-04, B-05
+  `gh-token-monitor.sh`. → TS-09
 - Over-broad agent permissions (allow-all shell, bypass modes, auto-enabling every project MCP
   server) turn any injection into code execution. A 2026 Cursor CVE showed allowlisted commands
-  being abused through a poisoned environment. → B-09
+  being abused through a poisoned environment. → TS-09
 
 ### 1.3 Agent skills and instruction files (context poisoning)
 - `SKILL.md` files and companions are now a supply chain of their own. A March 2026 survey of
@@ -42,7 +42,7 @@ that respond to it. It is a snapshot compiled from public reporting; refresh it 
 - Hidden **Unicode Tag characters** and zero-width/bidi controls hide instructions that humans
   can't see but models read (demonstrated against coding agents in early 2026).
 - The same applies to always-loaded instruction files: `CLAUDE.md`, `AGENTS.md`, `.cursorrules`,
-  `.github/copilot-instructions.md`. → B-06, B-07
+  `.github/copilot-instructions.md`. → TS-10
 - Research on scanner evasion (e.g. inspection-vs-execution gaps, cross-skill composition) means
   skill scanning must look at companion files too, not just the markdown.
 
@@ -55,9 +55,9 @@ that respond to it. It is a snapshot compiled from public reporting; refresh it 
 - The risky pattern: an AI agent action triggered by untrusted events (`pull_request_target`,
   `issues`, `issue_comment`), with secrets and write permissions, and untrusted text interpolated
   into its prompt; plus actions pinned to tags instead of SHAs. GitHub has been tightening
-  `pull_request_target` defaults (dates vary by source; check the GitHub changelog). → B-08
+  `pull_request_target` defaults (dates vary by source; check the GitHub changelog). → TS-11
 - **LiteLLM** (March 2026): a compromised CI dependency leaked a PyPI token and backdoored
-  releases of a library many agent frameworks depend on. Pinning and provenance matter. → B-14, B-15
+  releases of a library many agent frameworks depend on. Pinning and provenance matter. → TS-05; proposed: vulnerable-package advisories
 
 ### 1.5 Destructive agent actions
 - Reports in 2026 of coding agents deleting production databases and their backups with one API
@@ -70,12 +70,12 @@ that respond to it. It is a snapshot compiled from public reporting; refresh it 
   `Mcp-Session-Id`), new `Mcp-Method`/`Mcp-Name` headers, cacheable list responses. Auth: issuer
   validation (RFC 9207), OAuth Protected Resource Metadata (RFC 9728) required for HTTP servers,
   Client ID Metadata Documents preferred and Dynamic Client Registration deprecated.
-  **Authorization is still optional and stdio servers are outside the OAuth profile.** → B-13
+  **Authorization is still optional and stdio servers are outside the OAuth profile.** → TS-08, TS-16
 - **OWASP Top 10 for Agentic Applications (2026)**: ASI01 Goal Hijack, ASI02 Tool Misuse,
   ASI03 Identity & Privilege Abuse, ASI04 Agentic Supply Chain, ASI05 Unexpected Code Execution,
   ASI06 Memory & Context Poisoning, ASI07 Insecure Inter-Agent Communication, ASI08 Cascading
   Failures, ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents. An **OWASP MCP Top 10** is in
-  beta. toolsentry rules should map to both. → B-03
+  beta. toolsentry rules should map to both. → TS-04
 - Detection research is moving fast (skill-scanner benchmarks, hybrid static/dynamic analysis).
   toolsentry's niche remains **deterministic, offline, shift-left** checks in the repo and in CI.
 
