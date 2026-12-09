@@ -36,8 +36,8 @@ Single source of truth for planned work. Implement items with **`/work-item <TS-
 Goal: teams keep toolsentry in CI because it is quiet (suppressions, config), precise and covers
 the 2026 static attack surface.
 
-### TS-01 · `scan --exclude <glob>` (repeatable) Done
-- **Priority:** P0 · **Status:** in-progress (#3)
+### TS-01 · `scan --exclude <glob>` (repeatable)
+- **Priority:** P0 · **Status:** done (#3)
 - **Rationale:** repos with test fixtures or vendored configs can't run `--recursive` in CI today;
   blocks self-scan (TS-06).
 - **Scope:** repeatable `--exclude` glob option for `scan`; matched against paths relative to the
