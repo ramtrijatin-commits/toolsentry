@@ -1,15 +1,15 @@
-# agentward
+# toolsentry
 
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-`agentward` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
+`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
-Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `agentward` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
+Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `toolsentry` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
 ```
-$ agentward scan .
+$ toolsentry scan .
 
-agentward › .  1 source · 6 servers · 3 tools
+toolsentry › .  1 source · 6 servers · 3 tools
 
   SEVERITY   RULE      SERVER      FINDING
   CRITICAL   MCP-01    notes       Tool poisoning in `add_note`
@@ -30,23 +30,23 @@ Score  0/100  F     2 critical  · 5 high · 6 medium · 1 low
 
 ```bash
 # 1. Scan the current repo (.cursor/mcp.json, .vscode/mcp.json, mcp.json, …)
-npx agentward scan
+npx toolsentry scan
 
 # 2. Scan your personal configs too (finds ~/.cursor/mcp.json and friends)
-npx agentward scan ~
-npx agentward scan ~/"Library/Application Support/Claude/claude_desktop_config.json"
+npx toolsentry scan ~
+npx toolsentry scan ~/"Library/Application Support/Claude/claude_desktop_config.json"
 
 # 3. Scan a live server's tool schemas: pipe a tools/list response in
-cat tools-list.json | npx agentward scan -
+cat tools-list.json | npx toolsentry scan -
 
 # 4. Fail the build on anything high or worse
-npx agentward scan --fail-on high
+npx toolsentry scan --fail-on high
 ```
 
 From source (Node.js 26+):
 
 ```bash
-git clone https://github.com/ramtrijatin-commits/agentward && cd agentward
+git clone https://github.com/ramtrijatin-commits/toolsentry && cd toolsentry
 npm ci && npm run build
 node dist/cli/index.js scan tests/fixtures/vulnerable   # see every rule fire
 node dist/cli/index.js scan tests/fixtures/hardened     # 100/100, grade A
@@ -57,7 +57,7 @@ node dist/cli/index.js scan tests/fixtures/hardened     # 100/100, grade A
 ## Discover → Assess → Gate
 
 ### 1. Discover
-Point `agentward` at a directory and it checks every well-known location:
+Point `toolsentry` at a directory and it checks every well-known location:
 
 | File | Client |
 |---|---|
@@ -92,8 +92,8 @@ Eight deterministic rules. No LLM calls, no network, no telemetry, so the same i
 `--fail-on <critical|high|medium|low>` exits `1` when any finding is at or above the threshold. `--sarif` emits SARIF 2.1.0 with file and line locations, so findings show up inline in pull requests:
 
 ```yaml
-# .github/workflows/agentward.yml
-name: agentward
+# .github/workflows/toolsentry.yml
+name: toolsentry
 on: [push, pull_request]
 permissions:
   contents: read
@@ -106,18 +106,18 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
       - name: Scan MCP & agent configs
-        run: npx agentward scan . --sarif --fail-on high --no-save > agentward.sarif
+        run: npx toolsentry scan . --sarif --fail-on high --no-save > toolsentry.sarif
       - name: Upload to GitHub Code Scanning
         if: always()
         uses: github/codeql-action/upload-sarif@v4
-        with: { sarif_file: agentward.sarif }
+        with: { sarif_file: toolsentry.sarif }
 ```
 
 ---
 
-## agentward vs. commercial agent-security platforms
+## toolsentry vs. commercial agent-security platforms
 
-| | **agentward** | Commercial platforms (e.g. Akamai Agent Security) |
+| | **toolsentry** | Commercial platforms (e.g. Akamai Agent Security) |
 |---|---|---|
 | License | Open source (AGPLv3) | Proprietary, commercial license |
 | Cost | Free | Paid subscription |
@@ -128,18 +128,18 @@ jobs:
 | Rules | Readable TypeScript you can audit, fork, and extend | Vendor-defined |
 | CI gating | One flag (`--fail-on`) + exit code | Varies by product |
 | GitHub Code Scanning | Native SARIF 2.1.0 | Varies by product |
-| Setup time | `npx agentward scan`: about 60 seconds | Sales and onboarding cycle |
+| Setup time | `npx toolsentry scan`: about 60 seconds | Sales and onboarding cycle |
 
-The two approaches complement each other. Use `agentward` to stop risky MCP configs from being merged, and use runtime protection to watch the agents you've deployed.
+The two approaches complement each other. Use `toolsentry` to stop risky MCP configs from being merged, and use runtime protection to watch the agents you've deployed.
 
-<sub>Comparison reflects general, publicly described positioning of commercial agent-security offerings. Check the vendor's current documentation for specific capabilities. Akamai is a trademark of its owner; agentward is not affiliated with or endorsed by Akamai.</sub>
+<sub>Comparison reflects general, publicly described positioning of commercial agent-security offerings. Check the vendor's current documentation for specific capabilities. Akamai is a trademark of its owner; toolsentry is not affiliated with or endorsed by Akamai.</sub>
 
 ---
 
 ## CLI reference
 
 ```
-agentward scan [path]        Scan a directory, file, or `-` (stdin). Default: .
+toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
   -r, --recursive            Also search subdirectories (skips node_modules, .git, dist, …)
                              and pick up *mcp*.json / *tools*.json dumps
   --max-depth <n>            Depth limit for --recursive (default 8)
@@ -148,9 +148,9 @@ agentward scan [path]        Scan a directory, file, or `-` (stdin). Default: .
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low
   --no-save                  Don't record the scan in local history
 
-agentward history [-n 20] [--json]   Recent scans from local SQLite
-agentward start                      Start the HTTP API
-agentward doctor                     Verify config, SQLite, and the engine
+toolsentry history [-n 20] [--json]   Recent scans from local SQLite
+toolsentry start                      Start the HTTP API
+toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
 Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error.
@@ -158,7 +158,7 @@ Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runti
 ## HTTP API
 
 ```bash
-agentward start   # http://localhost:8080
+toolsentry start   # http://localhost:8080
 
 curl localhost:8080/health
 # {"status":"ok","version":"0.1.0"}
@@ -188,10 +188,10 @@ Path scans are confined to `SCAN_ROOT` (default: the server's working directory)
 ## Programmatic use
 
 ```ts
-import { Engine, toSarif } from "agentward";
+import { Engine, toSarif } from "toolsentry";
 
 const result = await new Engine().scan({ config: toolsListResponse, name: "live-server" });
-if (result.counts.critical > 0) throw new Error(`agentward: ${result.grade} (${result.score}/100)`);
+if (result.counts.critical > 0) throw new Error(`toolsentry: ${result.grade} (${result.score}/100)`);
 ```
 
 ## Development

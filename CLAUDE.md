@@ -1,9 +1,9 @@
-# agentward — Open-Source Agent & MCP Security Scanner
+# toolsentry — Open-Source Agent & MCP Security Scanner
 
 ## Stack & Chassis Rules
 - Runtime: Node.js 26 LTS (ESM, `"type": "module"`), TypeScript strict mode
 - HTTP/API: Hono (`@hono/node-server`)
-- CLI: Commander.js (`bin`: `agentward`)
+- CLI: Commander.js (`bin`: `toolsentry`)
 - Validation: Zod
 - Database: Built-in `node:sqlite` + Drizzle ORM (`drizzle-orm/node-sqlite`), persisted to `DATA_DIR/app.db`
 - Testing: Vitest

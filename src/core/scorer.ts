@@ -117,9 +117,9 @@ export function toSarif(findings: readonly Finding[], options: SarifOptions = {}
       {
         tool: {
           driver: {
-            name: "agentward",
+            name: "toolsentry",
             version: options.version ?? "0.0.0",
-            informationUri: "https://github.com/ramtrijatin-commits/agentward",
+            informationUri: "https://github.com/ramtrijatin-commits/toolsentry",
             rules: RULES.map(sarifRule),
           },
         },
@@ -146,7 +146,7 @@ export function toSarif(findings: readonly Finding[], options: SarifOptions = {}
             },
           ],
           partialFingerprints: {
-            agentwardFindingV1: createHash("sha256")
+            toolsentryFindingV1: createHash("sha256")
               .update([finding.ruleId, finding.serverName, finding.toolName ?? "", finding.detail].join("\u0000"))
               .digest("hex"),
           },

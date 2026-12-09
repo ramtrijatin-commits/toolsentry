@@ -46,7 +46,7 @@ const typedTool = (name: string, description: string, properties: Record<string,
 describe("discovery", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "agentward-disc-"));
+    dir = mkdtempSync(join(tmpdir(), "toolsentry-disc-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -425,7 +425,7 @@ describe("scorer", () => {
     const sarif = toSarif(findings, { version: "9.9.9", baseDir: fixture() });
     expect(sarif.version).toBe("2.1.0");
     const run = sarif.runs[0]!;
-    expect(run.tool.driver.name).toBe("agentward");
+    expect(run.tool.driver.name).toBe("toolsentry");
     expect(run.tool.driver.version).toBe("9.9.9");
     expect(run.tool.driver.rules.map((r) => r.id)).toEqual(RULES.map((r) => r.id));
     expect(run.tool.driver.rules.every((r) => Number(r.properties["security-severity"]) > 0)).toBe(true);
@@ -437,7 +437,7 @@ describe("scorer", () => {
     expect(poison.locations[0]?.physicalLocation.artifactLocation.uri).toBe("vulnerable/mcp.json");
     expect(poison.locations[0]?.physicalLocation.region.startLine).toBe(8);
     expect(run.results.find((r) => r.ruleId === "MCP-08")?.level).toBe("note");
-    expect(new Set(run.results.map((r) => r.partialFingerprints.agentwardFindingV1)).size).toBe(run.results.length);
+    expect(new Set(run.results.map((r) => r.partialFingerprints.toolsentryFindingV1)).size).toBe(run.results.length);
   });
 });
 
@@ -449,7 +449,7 @@ describe("engine.scan", () => {
   let dataDir: string;
   let database: Database;
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), "agentward-engine-"));
+    dataDir = mkdtempSync(join(tmpdir(), "toolsentry-engine-"));
     database = createDatabase(dataDir);
   });
   afterEach(() => {
@@ -537,7 +537,7 @@ describe("HTTP API", () => {
   let dataDir: string;
   let database: Database;
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), "agentward-api-"));
+    dataDir = mkdtempSync(join(tmpdir(), "toolsentry-api-"));
     database = createDatabase(dataDir);
   });
   afterEach(() => {
@@ -601,10 +601,10 @@ describe("HTTP API", () => {
 // CLI
 // ==========================================================================
 
-describe("agentward CLI", () => {
+describe("toolsentry CLI", () => {
   let dataDir: string;
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), "agentward-cli-"));
+    dataDir = mkdtempSync(join(tmpdir(), "toolsentry-cli-"));
   });
   afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
 
@@ -666,7 +666,7 @@ describe("agentward CLI", () => {
   it("quotes paths with spaces in the --recursive tip", () => {
     const spaced = join(dataDir, "My Configs");
     mkdirSync(spaced);
-    expect(cli(["scan", spaced]).stdout).toContain(`agentward scan '${spaced}' --recursive`);
+    expect(cli(["scan", spaced]).stdout).toContain(`toolsentry scan '${spaced}' --recursive`);
   });
 
   it("exits 2 on bad input", () => {

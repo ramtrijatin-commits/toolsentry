@@ -1,5 +1,5 @@
 /**
- * SQLite connection + Drizzle wiring for agentward scan history.
+ * SQLite connection + Drizzle wiring for toolsentry scan history.
  *
  * Uses Node's built-in `node:sqlite` module via `drizzle-orm/node-sqlite`.
  * Node 26.11 introduces an async-capable `Database` class alongside the

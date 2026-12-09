@@ -26,14 +26,14 @@ ENV DATA_DIR=/data
 ENV PORT=8080
 WORKDIR /app
 
-RUN addgroup -S agentward && adduser -S agentward -G agentward \
-  && mkdir -p /data && chown -R agentward:agentward /data /app
+RUN addgroup -S toolsentry && adduser -S toolsentry -G toolsentry \
+  && mkdir -p /data && chown -R toolsentry:toolsentry /data /app
 
-COPY --from=prod-deps --chown=agentward:agentward /app/node_modules ./node_modules
-COPY --from=build --chown=agentward:agentward /app/dist ./dist
-COPY --chown=agentward:agentward package.json ./
+COPY --from=prod-deps --chown=toolsentry:toolsentry /app/node_modules ./node_modules
+COPY --from=build --chown=toolsentry:toolsentry /app/dist ./dist
+COPY --chown=toolsentry:toolsentry package.json ./
 
-USER agentward
+USER toolsentry
 EXPOSE 8080
 VOLUME ["/data"]
 

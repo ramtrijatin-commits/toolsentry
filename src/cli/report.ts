@@ -57,7 +57,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
 
   out.push("");
   out.push(
-    `${paint("bold", "agentward")} ${dim("›")} ${displayPath(result.target)}  ${dim(
+    `${paint("bold", "toolsentry")} ${dim("›")} ${displayPath(result.target)}  ${dim(
       `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}`,
     )}`,
   );
@@ -73,7 +73,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
         ? paint("yellow", `No MCP servers configured in ${plural(inventory.sources.length, "config file")}.`) +
             dim(" Nothing to assess, so no score was recorded.")
         : paint("yellow", "No MCP configs or tools found.") +
-            dim(" Point agentward at a config file (mcp.json, claude_desktop_config.json, …) or a tools/list JSON."),
+            dim(" Point toolsentry at a config file (mcp.json, claude_desktop_config.json, …) or a tools/list JSON."),
     );
     out.push("");
     return out.join("\n");
@@ -111,13 +111,13 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
   out.push(
     `${paint("bold", "Score")} ${paint(GRADE_STYLE[result.grade] ?? "bold", ` ${result.score}/100  ${result.grade} `)}   ${countsLine(result.counts)}`,
   );
-  if (result.id !== undefined) out.push(dim(`Saved as scan #${result.id} · run \`agentward history\` to compare`));
+  if (result.id !== undefined) out.push(dim(`Saved as scan #${result.id} · run \`toolsentry history\` to compare`));
   out.push("");
   return out.join("\n");
 }
 
 export function renderHistory(scans: readonly ScanSummary[]): string {
-  if (scans.length === 0) return "No scans recorded yet. Run `agentward scan` first.";
+  if (scans.length === 0) return "No scans recorded yet. Run `toolsentry scan` first.";
   const rows = scans.map((s) => ({
     id: `#${s.id}`,
     when: s.createdAt.replace("T", " ").slice(0, 19),

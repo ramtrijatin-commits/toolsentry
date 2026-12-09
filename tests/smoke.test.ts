@@ -14,7 +14,7 @@ describe("GET /health", () => {
   let database: Database;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), "agentward-smoke-"));
+    tmpDir = mkdtempSync(join(tmpdir(), "toolsentry-smoke-"));
     database = createDatabase(tmpDir);
   });
 
@@ -34,9 +34,9 @@ describe("GET /health", () => {
   });
 });
 
-describe("agentward doctor", () => {
+describe("toolsentry doctor", () => {
   it("passes all checks against a scratch DATA_DIR", () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "agentward-doctor-"));
+    const tmpDir = mkdtempSync(join(tmpdir(), "toolsentry-doctor-"));
     try {
       const output = execFileSync(
         process.execPath,

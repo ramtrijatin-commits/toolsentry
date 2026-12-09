@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * agentward CLI
+ * toolsentry CLI
  *
- *   agentward scan [path]   scan MCP / agent configs (`-r` for subdirectories, `-` for stdin)
- *   agentward history       list recent scans
- *   agentward start         boot the HTTP API server
- *   agentward doctor        verify config, SQLite write access, and the engine
+ *   toolsentry scan [path]   scan MCP / agent configs (`-r` for subdirectories, `-` for stdin)
+ *   toolsentry history       list recent scans
+ *   toolsentry start         boot the HTTP API server
+ *   toolsentry doctor        verify config, SQLite write access, and the engine
  *
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
  */
@@ -56,7 +56,7 @@ function shellQuote(path: string): string {
 }
 
 function fail(message: string): never {
-  console.error(`agentward: ${message}`);
+  console.error(`toolsentry: ${message}`);
   process.exit(EXIT_ERROR);
 }
 
@@ -73,7 +73,7 @@ function tryOpenDatabase(quiet: boolean): Database | undefined {
   try {
     return createDatabase();
   } catch (err) {
-    if (!quiet) console.error(`agentward: scan history disabled (${(err as Error).message})`);
+    if (!quiet) console.error(`toolsentry: scan history disabled (${(err as Error).message})`);
     return undefined;
   }
 }
@@ -81,7 +81,7 @@ function tryOpenDatabase(quiet: boolean): Database | undefined {
 const program = new Command();
 
 program
-  .name("agentward")
+  .name("toolsentry")
   .description("Open-source security scanner for MCP servers and AI agent configs")
   .version(VERSION);
 
@@ -124,12 +124,12 @@ program
     } else {
       console.log(renderScan(result));
       if (result.inventory.sources.length === 0 && !options.recursive && path !== "-" && isDirectory(path)) {
-        console.log(`Tip: subdirectories aren't searched by default. Try: agentward scan ${shellQuote(path)} --recursive\n`);
+        console.log(`Tip: subdirectories aren't searched by default. Try: toolsentry scan ${shellQuote(path)} --recursive\n`);
       }
     }
 
     if (options.failOn && exceedsThreshold(result.findings, options.failOn)) {
-      if (!machineOutput) console.error(`agentward: failing — findings at or above "${options.failOn}"`);
+      if (!machineOutput) console.error(`toolsentry: failing — findings at or above "${options.failOn}"`);
       process.exitCode = 1;
     }
   });
@@ -159,7 +159,7 @@ program
     const app = createApp({ engine, database });
 
     const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
-      console.log(`agentward API listening on http://localhost:${info.port} (db: ${database.path})`);
+      console.log(`toolsentry API listening on http://localhost:${info.port} (db: ${database.path})`);
     });
 
     const shutdown = () => {

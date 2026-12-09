@@ -1,14 +1,14 @@
 # Enterprise Extensions (`ee/`)
 
 This directory contains commercial, closed-source extensions to
-**agentward**. Unlike everything in [`src/`](../src), which is
+**toolsentry**. Unlike everything in [`src/`](../src), which is
 licensed under the GNU Affero General Public License v3.0 (see the root
 [`LICENSE`](../LICENSE)), the code in this directory is **not open source**.
 See [`LICENSE`](./LICENSE) in this directory for the terms that apply here.
 
 ## Why this split exists
 
-`agentward` follows an **open-core** model:
+`toolsentry` follows an **open-core** model:
 
 - **`src/`** — the full, AGPLv3-licensed core. It is complete and useful on
   its own: it boots, serves its API, persists data, and passes its own

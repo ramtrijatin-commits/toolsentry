@@ -1,12 +1,12 @@
 {
-  "name": "agentward",
+  "name": "toolsentry",
   "version": "0.1.0",
   "description": "Open-source, shift-left security scanner for MCP servers and AI agent configs: discover, assess, and gate in CI (SARIF for GitHub Code Scanning).",
   "type": "module",
   "license": "AGPL-3.0-only",
   "author": "",
   "bin": {
-    "agentward": "./dist/cli/index.js"
+    "toolsentry": "./dist/cli/index.js"
   },
   "main": "./dist/index.js",
   "exports": {
@@ -32,12 +32,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ramtrijatin-commits/agentward.git"
+    "url": "git+https://github.com/ramtrijatin-commits/toolsentry.git"
   },
   "bugs": {
-    "url": "https://github.com/ramtrijatin-commits/agentward/issues"
+    "url": "https://github.com/ramtrijatin-commits/toolsentry/issues"
   },
-  "homepage": "https://github.com/ramtrijatin-commits/agentward#readme",
+  "homepage": "https://github.com/ramtrijatin-commits/toolsentry#readme",
   "keywords": [
     "mcp",
     "model-context-protocol",
