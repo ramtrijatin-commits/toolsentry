@@ -5,15 +5,15 @@ How Claude Code improves this repo while a human stays in control of what ships.
 ```
 BACKLOG.md ──► /work-item <TS-ID> ──► feat/<ts-id>-<slug> ──► PR ──► CI gates ─────┐
    ▲            (branch → tests → adversarial review → verify → gh pr create)       ├─► Human review ─► merge
-   └── human marks item done on merge          Reviewer (Claude, fresh context) ────┘
+   └── builder marks merged items done         Reviewer (Claude, fresh context) ────┘
 ```
 
 ## Roles
 
 | Role | Who | Can | Cannot |
 |---|---|---|---|
-| **Backlog owner** | You | Add, promote, reorder, mark `done` in `BACKLOG.md` | — |
-| **Builder** | Claude Code running `/work-item` (interactive, or a scheduled cloud task) | Branch, code, test, open **one** PR per item, set its item to `in-progress` | Touch protected paths, implement `human` items, merge, approve, push to `main` |
+| **Backlog owner** | You | Add, promote, reorder items in `BACKLOG.md` | — |
+| **Builder** | Claude Code running `/work-item` (interactive, or the scheduled builder) | Branch, code, test, open **one** PR per item, set its item to `in-progress`, set items whose PR GitHub reports merged to `done` | Touch protected paths, implement `human` items, merge, approve, push to `main` |
 | **Reviewer** | Claude on each PR, separate session from the builder | Comment, request changes | Push code, approve, merge |
 | **Gates** | GitHub Actions CI | Block merge on typecheck / test (incl. `src`↛`ee` isolation) / build / CLI smoke | — |
 | **Approver** | You | Approve and merge | — |
@@ -44,10 +44,12 @@ They define the process and its gates; an agent that could edit them could weake
    so it triggers on `pull_request` (**never** `pull_request_target`), has
    `permissions: contents: read, pull-requests: write`, pins the action to a commit SHA, and uses
    the reviewer prompt below.
-4. **Optional scheduled builder:** `/schedule` a weekday cloud task on this repo with the prompt:
-   > Find the next item in BACKLOG.md per its rules. If an open PR exists on a `feat/ts-` branch,
-   > stop and report it. Otherwise run `/work-item <that ID>` and report the PR URL.
-   Start interactive (`/work-item TS-01` yourself) until you trust the output.
+4. **Scheduled builder (local):** a Claude desktop scheduled task, `toolsentry-builder`, runs hourly
+   09:00–18:00 on weekdays in a separate clone (`~/projects/toolsentry-builder`) so it never
+   touches your working copy. Each run: if a `feat/ts-*` PR is open, it exits quietly (waiting for
+   you); otherwise it runs `/work-item` on the next item and notifies you when the PR is ready, or
+   when it is blocked. It runs only while the app is open and the Mac is awake. Manage it in the
+   app's scheduled tasks list (pause, edit, run now).
 
 ## Reviewer prompt
 ```text
