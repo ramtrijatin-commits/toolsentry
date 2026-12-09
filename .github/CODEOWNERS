@@ -1,0 +1,11 @@
+# Process and gate files: always need the owner's review (see docs/agentic-sdlc.md).
+/.github/                @ramtrijatin-commits
+/.claude/                @ramtrijatin-commits
+/CLAUDE.md               @ramtrijatin-commits
+/docs/agentic-sdlc.md    @ramtrijatin-commits
+/LICENSE                 @ramtrijatin-commits
+/ee/LICENSE              @ramtrijatin-commits
+
+# Detection logic and scoring: owner reviews every change.
+/src/core/rules.ts       @ramtrijatin-commits
+/src/core/scorer.ts      @ramtrijatin-commits
