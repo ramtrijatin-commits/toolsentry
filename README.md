@@ -143,6 +143,8 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
   -r, --recursive            Also search subdirectories (skips node_modules, .git, dist, …)
                              and pick up *mcp*.json / *tools*.json dumps
   --max-depth <n>            Depth limit for --recursive (default 8)
+  --exclude <glob>           Skip paths matching a glob relative to the scanned directory
+                             (repeatable, max 32), e.g. --exclude 'tests/fixtures/**'
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low
@@ -154,6 +156,13 @@ toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
 Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error.
+
+**`--exclude` globs** support `*` and `?` (within one path segment) and `**` (any number of
+directories); braces and character classes are not supported. Wildcards also match dot-files.
+Excluding a directory (`dir` or `dir/**`) skips everything under it without reading it.
+Patterns must be relative: absolute paths, `~` and `..` are rejected. Matching is
+case-sensitive. Excludes apply to directory scans, not to a single file passed as the path.
+The HTTP API accepts the same patterns as `"exclude": [...]` in `POST /v1/scan`.
 
 ## HTTP API
 

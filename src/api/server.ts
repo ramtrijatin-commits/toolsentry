@@ -68,7 +68,7 @@ export function createApp(options: CreateAppOptions = {}) {
         return c.json(
           {
             error:
-              'Invalid request body: send { "config": <MCP config or tool JSON>, "name"?: string } or { "path": string, "recursive"?: boolean, "maxDepth"?: number }',
+              'Invalid request body: send { "config": <MCP config or tool JSON>, "name"?: string } or { "path": string, "recursive"?: boolean, "maxDepth"?: number, "exclude"?: string[] }',
             issues: z.treeifyError(parsed.error),
           },
           400,
