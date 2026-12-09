@@ -14,7 +14,7 @@
  * Config files may be JSONC (comments + trailing commas), as VS Code allows.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 
 export const transportSchema = z.enum(["stdio", "sse", "streamable-http"]);
@@ -104,6 +104,128 @@ export interface DiscoverOptions {
   recursive?: boolean;
   /** Maximum subdirectory depth when recursive (default: 8). */
   maxDepth?: number;
+  /**
+   * Globs, relative to the scanned directory, for paths to skip. Validate with
+   * `excludePatternSchema` first. Ignored when the target is a single file.
+   */
+  exclude?: readonly string[];
+}
+
+export const MAX_EXCLUDE_PATTERNS = 32;
+const MAX_EXCLUDE_SEGMENTS = 16;
+
+/**
+ * One `--exclude` glob. Patterns only ever narrow a scan, so they must stay
+ * relative to the scan root: absolute paths, `~` and `..` segments are rejected
+ * rather than given surprising meanings. `./` prefixes and trailing `/` are dropped.
+ */
+export const excludePatternSchema = z
+  .string()
+  .trim()
+  .min(1, "exclude pattern must not be empty")
+  .max(256, "exclude pattern is too long (max 256 characters)")
+  .refine((p) => !p.includes("\\"), "use forward slashes in exclude patterns")
+  .refine(
+    (p) => !p.startsWith("/") && !p.startsWith("~") && !/^[A-Za-z]:/.test(p),
+    "exclude patterns must be relative to the scan root (no absolute paths or ~)",
+  )
+  .refine((p) => !p.split("/").includes(".."), 'exclude patterns must not contain ".." segments')
+  .transform((p) =>
+    p
+      .split("/")
+      .filter((s, i, all) => s !== "" && s !== "." && !(s === "**" && all[i - 1] === "**")) // `**/**` ≡ `**`
+      .join("/"),
+  )
+  .refine((p) => p.length > 0, "exclude pattern must name something inside the scan root")
+  .refine(
+    (p) => p.split("/").length <= MAX_EXCLUDE_SEGMENTS,
+    `exclude pattern has too many path segments (max ${MAX_EXCLUDE_SEGMENTS})`,
+  );
+
+/**
+ * Matches one path segment against one pattern segment: `*` = any run of
+ * characters, `?` = one character, everything else literal. Greedy
+ * two-pointer matching: O(pattern × segment) worst case, no regex, so no
+ * catastrophic backtracking (Node's `path.matchesGlob` takes seconds on
+ * patterns like `*a*a*a*a*a`, which matters because patterns can come from
+ * the HTTP API).
+ */
+function matchSegment(pattern: string, segment: string): boolean {
+  let p = 0;
+  let s = 0;
+  let star = -1;
+  let resume = 0;
+  while (s < segment.length) {
+    if (p < pattern.length && (pattern[p] === "?" || pattern[p] === segment[s])) {
+      p++;
+      s++;
+    } else if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      resume = s;
+    } else if (star !== -1) {
+      p = star + 1;
+      s = ++resume;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++;
+  return p === pattern.length;
+}
+
+/** `**` as a whole segment matches zero or more segments. Bottom-up DP: O(pattern segments × path segments). */
+function matchSegments(pattern: readonly string[], path: readonly string[]): boolean {
+  let next: boolean[] = new Array<boolean>(path.length + 1).fill(false);
+  next[path.length] = true;
+  for (let i = pattern.length - 1; i >= 0; i--) {
+    const current: boolean[] = new Array<boolean>(path.length + 1).fill(false);
+    for (let j = path.length; j >= 0; j--) {
+      current[j] =
+        pattern[i] === "**"
+          ? next[j]! || (j < path.length && current[j + 1]!)
+          : j < path.length && matchSegment(pattern[i]!, path[j]!) && next[j + 1]!;
+    }
+    next = current;
+  }
+  return next[0]!;
+}
+
+/**
+ * Returns a predicate telling whether an absolute path under `root` is excluded.
+ * Glob syntax: `*`, `?`, and `**` (whole segment, zero or more directories);
+ * no braces or character classes. Wildcards also match dot-files. A path is
+ * excluded when it or any parent directory matches, so `dir/**` and `dir` both
+ * prune `dir` without reading it.
+ */
+export function createExcluder(root: string, patterns: readonly string[] = []): (absolutePath: string) => boolean {
+  if (patterns.length === 0) return () => false;
+  const compiled = patterns.map((p) => {
+    const segments = p.split("/");
+    return { segments, fixedDepth: segments.includes("**") ? undefined : segments.length };
+  });
+  // Directory decisions are cached, so each entry costs one match against the
+  // patterns instead of one per ancestor (bounded: discovery visits ≤ 20k dirs).
+  const cache = new Map<string, boolean>();
+  const excluded = (segments: readonly string[]): boolean => {
+    const key = segments.join("/");
+    let hit = cache.get(key);
+    if (hit === undefined) {
+      hit =
+        (segments.length > 1 && excluded(segments.slice(0, -1))) ||
+        compiled.some(
+          (pattern) =>
+            (pattern.fixedDepth === undefined || pattern.fixedDepth === segments.length) &&
+            matchSegments(pattern.segments, segments),
+        );
+      if (cache.size < 100_000) cache.set(key, hit);
+    }
+    return hit;
+  };
+  return (absolutePath) => {
+    const rel = relative(root, absolutePath).split(sep).join("/");
+    if (rel === "" || rel === ".." || rel.startsWith("../")) return false;
+    return excluded(rel.split("/"));
+  };
 }
 
 /**
@@ -125,6 +247,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
   }
 
   const maxDepth = options.recursive ? (options.maxDepth ?? DEFAULT_MAX_DEPTH) : 0;
+  const isExcluded = createExcluder(target, options.exclude);
   const seen = new Set<string>();
   let visited = 0;
   const queue: Array<{ dir: string; depth: number }> = [{ dir: target, depth: 0 }];
@@ -138,7 +261,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
 
     for (const rel of KNOWN_CONFIG_PATHS) {
       const file = join(dir, rel);
-      if (seen.has(file) || !isFile(file)) continue;
+      if (seen.has(file) || isExcluded(file) || !isFile(file)) continue;
       seen.add(file);
       scanFile(inventory, file, true);
     }
@@ -153,6 +276,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const full = join(dir, entry.name);
+      if (isExcluded(full)) continue; // excluded directories are never read
       // Dirents from readdir don't follow symlinks, so symlinked dirs are skipped (no loops, no escaping the root).
       if (entry.isDirectory()) {
         if (depth < maxDepth && !SKIPPED_DIRS.has(entry.name)) queue.push({ dir: full, depth: depth + 1 });

@@ -8,7 +8,13 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/index.js";
 import { findings as findingsTable, scans, type ScanRow } from "../db/schema.js";
-import { discover, discoverFromJson, type DiscoveredInventory } from "./discovery.js";
+import {
+  discover,
+  discoverFromJson,
+  excludePatternSchema,
+  MAX_EXCLUDE_PATTERNS,
+  type DiscoveredInventory,
+} from "./discovery.js";
 import { RULES, runRules, type Finding, type Rule } from "./rules.js";
 import { score, type Grade, type SeverityCounts } from "./scorer.js";
 
@@ -22,6 +28,7 @@ export const scanInputSchema = z.union([
       path: z.string().min(1, "path must not be empty"),
       recursive: z.boolean().optional(),
       maxDepth: z.number().int().min(0).max(64).optional(),
+      exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS).optional(),
     })
     .strict(),
   z
@@ -88,6 +95,7 @@ export class Engine {
         ? discover(parsed.path, {
             ...(parsed.recursive !== undefined ? { recursive: parsed.recursive } : {}),
             ...(parsed.maxDepth !== undefined ? { maxDepth: parsed.maxDepth } : {}),
+            ...(parsed.exclude !== undefined ? { exclude: parsed.exclude } : {}),
           })
         : discoverFromJson(parsed.config, parsed.name ?? "inline");
     return this.evaluate(inventory, options);

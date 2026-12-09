@@ -16,7 +16,7 @@ import { Command } from "commander";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
 import { config, loadConfig } from "../config.js";
-import { DEFAULT_MAX_DEPTH, discoverFromText } from "../core/discovery.js";
+import { DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import { severitySchema } from "../core/rules.js";
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
@@ -34,6 +34,7 @@ const scanOptionsSchema = z
     save: z.boolean().default(true),
     recursive: z.boolean().optional(),
     maxDepth: z.coerce.number().int().min(0).max(64).optional(),
+    exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} --exclude patterns`).optional(),
   })
   .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
 
@@ -94,6 +95,11 @@ program
   .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low")
   .option("-r, --recursive", "also search subdirectories (skips node_modules, .git, dist, …)")
   .option("--max-depth <n>", `maximum subdirectory depth with --recursive (default ${DEFAULT_MAX_DEPTH})`)
+  .option(
+    "--exclude <glob>",
+    "skip paths matching a glob relative to the scanned directory, e.g. 'tests/fixtures/**' (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
   .option("--no-save", "don't record this scan in local history")
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);
@@ -110,6 +116,7 @@ program
               path,
               ...(options.recursive ? { recursive: true } : {}),
               ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+              ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
             });
     } catch (err) {
       fail((err as Error).message);

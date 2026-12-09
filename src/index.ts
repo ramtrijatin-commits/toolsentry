@@ -7,6 +7,8 @@ export {
   discover,
   discoverFromJson,
   discoverFromText,
+  createExcluder,
+  excludePatternSchema,
   KNOWN_CONFIG_PATHS,
   type DiscoveredInventory,
   type DiscoveredServer,
