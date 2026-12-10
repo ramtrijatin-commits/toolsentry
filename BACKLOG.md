@@ -37,7 +37,7 @@ Goal: teams keep toolsentry in CI because it is quiet (suppressions, config), pr
 the 2026 static attack surface.
 
 ### TS-01 · `scan --exclude <glob>` (repeatable) Done
-- **Priority:** P0 · **Status:** in-progress (#3)
+- **Priority:** P0 · **Status:** done (#3)
 - **Rationale:** repos with test fixtures or vendored configs can't run `--recursive` in CI today;
   blocks self-scan (TS-06).
 - **Scope:** repeatable `--exclude` glob option for `scan`; matched against paths relative to the
@@ -51,7 +51,7 @@ the 2026 static attack surface.
   - Patterns containing `..` or absolute paths are rejected with a clear error (no traversal semantics).
 
 ### TS-02 · Policy file `toolsentry.config.json`
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#9)
 - **Rationale:** Policy-as-Code: CI behaviour versioned with the repo instead of CLI flags.
 - **Scope:** Zod-validated config auto-loaded from the scan root (or `--config <path>`):
   `exclude[]`, `failOn`, `rules: { "<ID>": { enabled?, severity? } }`. CLI flags override file.
