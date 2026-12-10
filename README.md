@@ -1,5 +1,8 @@
 # toolsentry
 
+[![CI](https://github.com/ramtrijatin-commits/toolsentry/actions/workflows/ci.yml/badge.svg)](https://github.com/ramtrijatin-commits/toolsentry/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
 `toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
@@ -214,6 +217,17 @@ npm run scan -- tests/fixtures/vulnerable
 ```
 
 Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`).
+
+## Security
+
+Found a vulnerability in toolsentry itself? Please report it privately, see [SECURITY.md](SECURITY.md).
+Releases are published with npm provenance and ship a CycloneDX SBOM.
+
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the roadmap in
+[BACKLOG.md](BACKLOG.md). First-time contributors sign the [CLA](CLA.md). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
