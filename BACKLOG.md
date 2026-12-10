@@ -174,6 +174,30 @@ the 2026 static attack surface.
 - **Acceptance criteria:** output ≤ 65 000 chars (GitHub comment limit) with truncation notice;
   secrets never appear (uses `redact()`); snapshot test.
 
+### TS-33 · Public detection benchmark (`npm run bench`)
+- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+- **Rationale:** in a crowded market, published precision/recall per rule is the credibility
+  differentiator for a deterministic scanner.
+- **Scope:** `bench/corpus/` of labelled configs and tool definitions (`expect: [rule IDs]`),
+  covering every rule with true positives, realistic safe look-alikes, and 2026 attack patterns
+  from `docs/threat-landscape.md`. Only synthetic samples or samples under a licence that allows
+  redistribution (record the source and licence per sample). `bench/run.ts` scans the corpus and
+  writes per-rule precision, recall and false-positive rate to `docs/benchmark.md`.
+- **Files touched:** new `bench/` (corpus, `run.ts`), `package.json` (`bench` script),
+  new `docs/benchmark.md`, `README.md` (link), tests for the scorer of the benchmark.
+- **Acceptance criteria:** ≥ 5 positive and ≥ 5 negative samples per rule; `npm run bench` is
+  deterministic (same output twice, byte-identical); a test fails if any rule's recall on the corpus
+  drops below its committed baseline; no sample contains a real secret (all match the test FAKE patterns).
+
+### TS-34 · Rule reference pages (`docs/rules/MCP-xx.md`)
+- **Priority:** P2 · **Status:** ready · **Depends on:** TS-04
+- **Rationale:** professional docs and stable `helpUri` targets for SARIF and GitHub Code Scanning.
+- **Scope:** one page per rule: what it detects, why it matters (threat + OWASP mapping), example
+  finding, how to fix, how to suppress (after TS-03), false-positive notes. SARIF `helpUri` points to it.
+- **Files touched:** new `docs/rules/*.md`, `src/core/rules.ts` (helpUri), `README.md`, tests.
+- **Acceptance criteria:** a test asserts every rule ID has a page and its `helpUri` resolves to an
+  existing file in the repo; fix examples are scanned in a test and produce no finding for that rule.
+
 ---
 
 ## Milestone v0.2.0 — Live probing & schema lockfile
@@ -351,6 +375,57 @@ Goal: an outside-the-loop policy point between agent and server that **fails clo
 - **Priority:** P2 · **Status:** ready · **Depends on:** TS-28
 - **Scope:** manifest of SHA-256 hashes + Ed25519 signature (`node:crypto`), verify command.
 - **Acceptance criteria:** any modified file fails verification; keys never written to logs.
+
+---
+
+## Business track (human-owned, not picked by the builder)
+
+Groundwork for a professional, commercial open-core project. All items are `human`: they need
+legal, account or business decisions. Order = suggested sequence.
+
+### TS-35 · Claim the npm name and enable release security
+- **Priority:** P0 · **Status:** human
+- **Scope:** first manual publish of `toolsentry@0.1.0`; configure npm trusted publishing for
+  `release.yml`; protect the `release` environment with a required reviewer; enable private
+  vulnerability reporting. Steps in `docs/RELEASING.md`.
+- **Done when:** `npm view toolsentry` shows the package; a test tag (`v0.1.1`) publishes via the
+  workflow with provenance; SECURITY.md's report link works.
+
+### TS-36 · Legal review: CLA, licences, ownership
+- **Priority:** P0 · **Status:** human
+- **Scope:** lawyer review of `CLA.md` (fill `[LICENSOR]`, `[JURISDICTION]`); fix the copyright
+  holder in `ee/LICENSE` (currently a template leftover, "the oss-launch-chassis maintainers");
+  decide the `ee/` commercial licence terms; decide whether to form a company before revenue.
+- **Done when:** placeholders replaced; `ee/LICENSE` names the real owner.
+
+### TS-37 · CLA bot on pull requests
+- **Priority:** P0 · **Status:** human · **Depends on:** TS-36
+- **Scope:** install a CLA assistant (GitHub App or workflow) that links `CLA.md`, records
+  signatures, and blocks merge until signed. Exempt the owner and bot accounts.
+- **Done when:** a PR from a test account is blocked until the CLA comment is posted. Must be in
+  place **before the first outside contribution** is merged.
+
+### TS-38 · Trademark and domain
+- **Priority:** P1 · **Status:** human
+- **Scope:** trademark clearance search for "toolsentry" in target markets (registry search, not
+  just package names); register a domain; fill `[CONDUCT-CONTACT-EMAIL]` in `CODE_OF_CONDUCT.md`
+  with an address on it.
+
+### TS-39 · GitHub Marketplace listing for the Action
+- **Priority:** P1 · **Status:** human · **Depends on:** TS-05, TS-35
+- **Scope:** publish `action.yml` to the Marketplace with a versioned tag and listing copy.
+
+### TS-40 · Design partners and pricing validation
+- **Priority:** P1 · **Status:** human
+- **Scope:** interview 10–20 security/platform engineers at companies using coding agents; sign
+  2–3 design partners; record findings in `docs/business/` (private repo if sensitive); decide
+  Team/Enterprise packaging and the scope of the hosted GitHub App before any v0.3+ `ee/` work.
+
+### TS-41 · Hosted service architecture decision
+- **Priority:** P2 · **Status:** human · **Depends on:** TS-40
+- **Scope:** decide whether the hosted org-wide GitHub App and dashboard live in `ee/` or a
+  separate private repository, and how they consume the AGPL core (as a dependency via the public
+  API, never by modifying `src/` privately). Write it up as an ADR.
 
 ---
 
