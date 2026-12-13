@@ -69,9 +69,10 @@ const CASES: Case[] = [
 ];
 
 describe("exit codes", () => {
-  it.each(CASES)("%s → exit %i", (_name, args, expected, extra = {}) => {
+  const rows = CASES.map(([name, args, expected, extra = {}]) => ({ name, args, expected, extra }));
+  it.each(rows)("$name → exit $expected", ({ name, args, expected, extra }) => {
     const res = run(args, extra);
-    statuses.set(_name, res.status);
+    statuses.set(name, res.status);
     expect(res.status, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`).toBe(expected);
     if (extra.stderr) expect(res.stderr).toMatch(extra.stderr);
     if (extra.stdout) expect(res.stdout).toMatch(extra.stdout);
