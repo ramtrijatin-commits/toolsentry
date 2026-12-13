@@ -272,7 +272,8 @@ Path scans are confined to `SCAN_ROOT` (default: the server's working directory)
 
 The first scan that creates the file prints its path, and `toolsentry doctor` shows it.
 Set `DATA_DIR` to put it elsewhere (the Docker image uses `/data`), or pass `--no-save` to skip
-recording a scan. Before 0.1.0 the default was `./data`, relative to the working directory.
+recording a scan. Earlier development builds used `./data` in the working directory; history
+there is not moved automatically. Read it with `DATA_DIR=./data toolsentry history`.
 
 ## Programmatic use
 
