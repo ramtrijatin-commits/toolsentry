@@ -15,6 +15,7 @@ import {
   MAX_EXCLUDE_PATTERNS,
   type DiscoveredInventory,
 } from "./discovery.js";
+import { applySeverityOverrides, enabledRules, type RuleOverride } from "./policy-config.js";
 import { RULES, runRules, type Finding, type Rule } from "./rules.js";
 import { score, type Grade, type SeverityCounts } from "./scorer.js";
 
@@ -43,6 +44,11 @@ export type ScanInput = z.infer<typeof scanInputSchema>;
 export interface ScanOptions {
   /** Persist the scan to SQLite (default: true when a database is attached). */
   persist?: boolean;
+  /**
+   * Per-rule policy overrides (from `toolsentry.config.json`, resolved by the
+   * caller): `enabled: false` skips a rule, `severity` re-labels its findings.
+   */
+  rules?: Readonly<Record<string, RuleOverride>>;
 }
 
 export interface ScanResult {
@@ -103,7 +109,8 @@ export class Engine {
 
   /** Runs rules + scoring over an already-discovered inventory. */
   async evaluate(inventory: DiscoveredInventory, options: ScanOptions = {}): Promise<ScanResult> {
-    const findings = runRules(inventory, this.rules);
+    const overrides = options.rules ?? {};
+    const findings = applySeverityOverrides(runRules(inventory, enabledRules(this.rules, overrides)), overrides);
     const scored = score(findings);
     const result: ScanResult = {
       target: inventory.target,

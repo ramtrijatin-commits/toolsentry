@@ -70,7 +70,11 @@ node dist/cli/index.js scan tests/fixtures/hardened --fail-on low --no-save
 ## 6. Docs and backlog
 - Update `README.md` if any CLI flag, config key, rule or output format changed.
 - In `BACKLOG.md`, set the item's status to `in-progress (#<PR>)` once the PR number is known
-  (follow-up commit on the same branch). Never mark items `done`; the human does that on merge.
+  (follow-up commit on the same branch).
+- Before picking work, reconcile statuses on your branch: for each item marked `in-progress (#N)`,
+  check `gh pr view N --json state`. If GitHub reports `MERGED`, set it to `done (#N)`; if `CLOSED`
+  (not merged), set it back to `ready` and mention it in the PR body. Never mark `done` on any other
+  evidence, and never edit other items' scope or acceptance criteria.
 
 ## 7. Commit, push, open the PR
 - Conventional commit(s), e.g. `feat(scan): add --exclude globs (TS-01)`.

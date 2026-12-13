@@ -18,6 +18,20 @@ export {
 export { RULES, getRule, runRules, redact, type Finding, type Rule, type Severity } from "./core/rules.js";
 export { score, gradeFor, exceedsThreshold, toSarif, type Grade, type ScoreResult, type SeverityCounts } from "./core/scorer.js";
 export {
+  CONFIG_FILENAME,
+  policyConfigSchema,
+  ruleOverrideSchema,
+  parsePolicyConfig,
+  loadPolicyConfig,
+  resolvePolicy,
+  policyWarnings,
+  PolicyConfigError,
+  type PolicyConfig,
+  type RuleOverride,
+  type EffectivePolicy,
+  type LoadedPolicyConfig,
+} from "./core/policy-config.js";
+export {
   Engine,
   scanInputSchema,
   type ScanInput,
