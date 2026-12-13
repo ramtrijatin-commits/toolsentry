@@ -18,6 +18,7 @@ import { createApp } from "../api/server.js";
 import { config, loadConfig } from "../config.js";
 import { DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
+import { CONFIG_FILENAME, loadPolicyConfig, policyWarnings, resolvePolicy, type LoadedPolicyConfig } from "../core/policy-config.js";
 import { severitySchema } from "../core/rules.js";
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
 import { createDatabase, type Database } from "../db/index.js";
@@ -35,6 +36,7 @@ const scanOptionsSchema = z
     recursive: z.boolean().optional(),
     maxDepth: z.coerce.number().int().min(0).max(64).optional(),
     exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} --exclude patterns`).optional(),
+    config: z.string().min(1, "--config must not be empty").optional(),
   })
   .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
 
@@ -100,10 +102,25 @@ program
     "skip paths matching a glob relative to the scanned directory, e.g. 'tests/fixtures/**' (repeatable)",
     (value: string, previous: string[] = []) => [...previous, value],
   )
+  .option("--config <path>", `policy file to use instead of ${CONFIG_FILENAME} in the scanned directory`)
   .option("--no-save", "don't record this scan in local history")
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);
     const machineOutput = Boolean(options.json || options.sarif);
+
+    // CLI flags > toolsentry.config.json > defaults. A broken policy file is
+    // a usage error (exit 2), never silently ignored.
+    let loaded: LoadedPolicyConfig | undefined;
+    try {
+      loaded = loadPolicyConfig(path === "-" ? undefined : path, options.config);
+    } catch (err) {
+      fail((err as Error).message);
+    }
+    const policy = resolvePolicy(loaded?.config, { exclude: options.exclude, failOn: options.failOn });
+    if (!machineOutput) {
+      for (const warning of policyWarnings(policy.rules)) console.error(`toolsentry: warning: ${warning}`);
+    }
+
     const database = options.save ? tryOpenDatabase(machineOutput) : undefined;
     const engine = new Engine(database);
 
@@ -111,13 +128,16 @@ program
     try {
       result =
         path === "-"
-          ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"))
-          : await engine.scan({
-              path,
-              ...(options.recursive ? { recursive: true } : {}),
-              ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
-              ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
-            });
+          ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"), { rules: policy.rules })
+          : await engine.scan(
+              {
+                path,
+                ...(options.recursive ? { recursive: true } : {}),
+                ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+                ...(policy.exclude !== undefined ? { exclude: [...policy.exclude] } : {}),
+              },
+              { rules: policy.rules },
+            );
     } catch (err) {
       fail((err as Error).message);
     } finally {
@@ -129,14 +149,15 @@ program
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
+      if (loaded) console.log(`\nPolicy: ${loaded.path}`);
       console.log(renderScan(result));
       if (result.inventory.sources.length === 0 && !options.recursive && path !== "-" && isDirectory(path)) {
         console.log(`Tip: subdirectories aren't searched by default. Try: toolsentry scan ${shellQuote(path)} --recursive\n`);
       }
     }
 
-    if (options.failOn && exceedsThreshold(result.findings, options.failOn)) {
-      if (!machineOutput) console.error(`toolsentry: failing — findings at or above "${options.failOn}"`);
+    if (policy.failOn && exceedsThreshold(result.findings, policy.failOn)) {
+      if (!machineOutput) console.error(`toolsentry: failing — findings at or above "${policy.failOn}"`);
       process.exitCode = 1;
     }
   });
