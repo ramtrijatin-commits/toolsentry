@@ -4,7 +4,7 @@
   "description": "Open-source, shift-left security scanner for MCP servers and AI agent configs: discover, assess, and gate in CI (SARIF for GitHub Code Scanning).",
   "type": "module",
   "license": "AGPL-3.0-only",
-  "author": "",
+  "author": "ramtrijatin-commits (https://github.com/ramtrijatin-commits)",
   "bin": {
     "toolsentry": "./dist/cli/index.js"
   },
@@ -15,7 +15,9 @@
   "files": [
     "dist",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "SECURITY.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=26.11.0"
@@ -28,7 +30,8 @@
     "test:watch": "vitest",
     "start": "node dist/cli/index.js start",
     "doctor": "tsx src/cli/index.ts doctor",
-    "scan": "tsx src/cli/index.ts scan"
+    "scan": "tsx src/cli/index.ts scan",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "repository": {
     "type": "git",
@@ -65,5 +68,8 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

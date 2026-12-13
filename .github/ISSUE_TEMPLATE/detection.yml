@@ -1,0 +1,33 @@
+name: False positive / false negative
+description: toolsentry flagged something safe, or missed something risky
+labels: [detection]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - False positive (flagged a safe config)
+        - False negative (missed a risky config)
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule ID (if any)
+      placeholder: MCP-01
+  - type: textarea
+    id: config
+    attributes:
+      label: Minimal config or tool definition
+      description: Smallest JSON that shows the problem. Replace any real secrets with placeholders.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why this is wrong
+      description: For a missed risk, link the advisory, write-up or incident that shows it is exploitable.
+    validations:
+      required: true

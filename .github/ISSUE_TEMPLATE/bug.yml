@@ -1,0 +1,37 @@
+name: Bug report
+description: toolsentry crashes, errors, or behaves differently from its docs
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Don't file it here, use the private report link instead (SECURITY.md).
+        Never paste real secrets or tokens; replace them with placeholders.
+  - type: input
+    id: version
+    attributes:
+      label: toolsentry version
+      description: Output of `toolsentry --version`
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version, how you run it (npx, global install, Docker, GitHub Action)
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Command(s) and a minimal config that triggers the problem
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behaviour
+    validations:
+      required: true

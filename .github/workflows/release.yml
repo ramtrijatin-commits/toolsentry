@@ -1,0 +1,70 @@
+name: Release
+
+# Publishes to npm when a version tag (v1.2.3) is pushed. Uses npm trusted publishing (OIDC):
+# no long-lived npm token is stored in this repository. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release # add required reviewers to this environment for a manual approval gate
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm trusted publishing + provenance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          registry-url: https://registry.npmjs.org
+
+      - name: Tag must match package.json version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "::error::tag ${TAG} does not match package.json version ${version}"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Built CLI smoke test
+        run: |
+          node dist/cli/index.js scan tests/fixtures/hardened --fail-on low --no-save
+          if node dist/cli/index.js scan tests/fixtures/vulnerable --fail-on high --no-save; then
+            echo "::error::expected the vulnerable fixture to fail --fail-on high"
+            exit 1
+          fi
+
+      - name: SBOM (CycloneDX)
+        run: npm sbom --sbom-format cyclonedx --omit dev > toolsentry-sbom.cdx.json
+
+      - name: Publish to npm with provenance
+        run: npm publish --provenance --access public
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "${TAG}" toolsentry-sbom.cdx.json --verify-tag --title "${TAG}" \
+            --notes "See CHANGELOG.md for details. Verify the npm package with: npm audit signatures"
