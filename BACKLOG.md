@@ -66,7 +66,7 @@ the 2026 static attack surface.
   - Severity downgrade of a Critical rule prints a warning in human output.
 
 ### TS-42 · Fail closed on configs that can't be read
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#11)
 - **Rationale:** found in a first-run test of the 0.1.0 package: an `mcp.json` with a syntax error
   prints "Invalid JSON … Nothing to assess" and **exits 0, even with `--fail-on low`**. A security
   gate must not pass a file it could not read; one typo turns CI green.
