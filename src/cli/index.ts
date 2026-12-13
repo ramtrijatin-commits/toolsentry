@@ -8,6 +8,7 @@
  *   toolsentry doctor        verify config, SQLite write access, and the engine
  *
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
+ * (including unknown commands/options, unreadable configs and doctor failures)
  */
 import "dotenv/config";
 import { readFileSync, statSync } from "node:fs";
@@ -111,12 +112,25 @@ function tryOpenDatabase(quiet: boolean): Database | undefined {
   }
 }
 
+const EXIT_CODES_HELP = `
+Exit codes:
+  0  no findings at or above --fail-on (or no --fail-on given)
+  1  findings at or above --fail-on
+  2  usage error, unreadable config or policy file, or a failed \`doctor\` check`;
+
 const program = new Command();
 
 program
   .name("toolsentry")
   .description("Open-source security scanner for MCP servers and AI agent configs")
-  .version(VERSION);
+  .version(VERSION)
+  // Commander exits 1 on usage errors, which in CI is indistinguishable from
+  // "findings found". Keep its messages (including "Did you mean …?") but map
+  // every non-zero exit to 2; --help and --version stay 0. Set before the
+  // subcommands are added, so they inherit it.
+  .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : EXIT_ERROR))
+  .showSuggestionAfterError(true)
+  .addHelpText("after", EXIT_CODES_HELP);
 
 program
   .command("scan")
@@ -134,6 +148,7 @@ program
   )
   .option("--config <path>", `policy file to use instead of ${CONFIG_FILENAME} in the scanned directory`)
   .option("--no-save", "don't record this scan in local history")
+  .addHelpText("after", EXIT_CODES_HELP)
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);
     const machineOutput = Boolean(options.json || options.sarif);
@@ -281,7 +296,7 @@ program
       const detail = check.detail ? ` (${check.detail})` : "";
       console.log(`${icon} ${check.name}${detail}`);
     }
-    if (!checks.every((check) => check.ok)) process.exitCode = 1;
+    if (!checks.every((check) => check.ok)) process.exitCode = EXIT_ERROR;
   });
 
 program.parseAsync(process.argv).catch((err: unknown) => {
