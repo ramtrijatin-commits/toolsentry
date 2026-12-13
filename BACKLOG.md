@@ -51,7 +51,7 @@ the 2026 static attack surface.
   - Patterns containing `..` or absolute paths are rejected with a clear error (no traversal semantics).
 
 ### TS-02 · Policy file `toolsentry.config.json`
-- **Priority:** P0 · **Status:** in-progress (#9)
+- **Priority:** P0 · **Status:** done (#9)
 - **Rationale:** Policy-as-Code: CI behaviour versioned with the repo instead of CLI flags.
 - **Scope:** Zod-validated config auto-loaded from the scan root (or `--config <path>`):
   `exclude[]`, `failOn`, `rules: { "<ID>": { enabled?, severity? } }`. CLI flags override file.
@@ -64,6 +64,97 @@ the 2026 static attack surface.
   - `--config` outside the scan root is allowed only for local CLI; the HTTP API ignores
     `--config`-style input (no new file-read surface via `POST /v1/scan`).
   - Severity downgrade of a Critical rule prints a warning in human output.
+
+### TS-42 · Fail closed on configs that can't be read
+- **Priority:** P0 · **Status:** ready
+- **Rationale:** found in a first-run test of the 0.1.0 package: an `mcp.json` with a syntax error
+  prints "Invalid JSON … Nothing to assess" and **exits 0, even with `--fail-on low`**. A security
+  gate must not pass a file it could not read; one typo turns CI green.
+- **Scope:** a parse or read error in a config the user pointed at (a known config filename, an
+  explicit file path, or stdin) makes `scan` exit 2 with the file, line and column and a next
+  step ("fix the syntax, or `--exclude` the file"). Arbitrary `*.json` files met only through
+  `--recursive` that aren't MCP configs stay warnings. A known config file whose top level isn't
+  an object (e.g. `[1,2,3]`) is a warning naming the expected shape (`mcpServers` / `servers`).
+  `--json` and `--sarif` output carry the errors. The HTTP API returns 422 for an unparseable
+  `config` body.
+- **Files touched:** `src/core/discovery.ts` (error kind on `DiscoveryError`), `src/core/engine.ts`,
+  `src/cli/index.ts`, `src/cli/report.ts`, `src/api/server.ts`, `README.md` (exit codes),
+  `tests/scan.test.ts`.
+- **Acceptance criteria:**
+  - Truncated JSON, an empty file, an empty stdin and `/dev/null` each exit 2 and name what to fix.
+  - Valid JSONC (comments, trailing commas) in `.vscode/mcp.json` still scans with exit 0/1 as today.
+  - A broken unrelated `foo.json` found via `-r` warns but does not change the exit code.
+  - An error in one config does not hide findings from the others in the same scan (they are
+    still printed and saved); the exit code is 2.
+
+### TS-43 · Exit codes match the docs (usage errors exit 2)
+- **Priority:** P0 · **Status:** ready
+- **Rationale:** the README says `0` ok · `1` findings at or above `--fail-on` · `2` usage or
+  runtime error, but Commander exits **1** on an unknown option or command (`--recursiv`,
+  `scna`), and `doctor` exits 1 on failure. In CI a typo in the command looks exactly like a
+  security failure.
+- **Scope:** Commander `exitOverride` (or equivalent) so every usage error exits 2, keeping
+  Commander's "Did you mean …?" text; `doctor` failure exits 2; `--help` and `--version` exit 0.
+  An "Exit codes" footer in the top-level and `scan` help.
+- **Files touched:** `src/cli/index.ts`, `README.md`, new `tests/cli-exit-codes.test.ts`.
+- **Acceptance criteria:** a test table runs the built CLI for: unknown command, unknown option,
+  missing option argument, invalid severity, `--help`, `--version`, `doctor` failure, findings
+  below and at the threshold. Each asserts its exit code, and that no usage error exits 1.
+
+### TS-44 · Keep scan history out of the user's repository
+- **Priority:** P0 · **Status:** ready
+- **Rationale:** `DATA_DIR` defaults to `./data`, so `npx toolsentry scan` run inside a project
+  creates `data/app.db` there, which can end up committed (it holds scan targets and findings).
+- **Scope:** default `DATA_DIR` becomes a per-user directory: `$XDG_DATA_HOME/toolsentry`, else
+  `~/.local/share/toolsentry` (macOS and Linux), `%LOCALAPPDATA%\toolsentry` (Windows). The
+  `DATA_DIR` env var still overrides (Docker keeps `/data`). `doctor` prints the location; the
+  "Saved as scan #N" line names it once. CHANGELOG notes the changed default.
+- **Files touched:** `src/config.ts`, `src/cli/index.ts`, `README.md` (configuration table),
+  `tests/` (config defaults with a fake `HOME`/`XDG_DATA_HOME`).
+- **Acceptance criteria:** with no `DATA_DIR`, a scan run in a temporary project directory
+  leaves that directory unchanged; `DATA_DIR=/x` still wins; the Docker image and compose file
+  still use `/data`; no test writes to the real home directory.
+
+### TS-45 · Error messages say what went wrong in the user's terms, and what to do
+- **Priority:** P1 · **Status:** ready
+- **Rationale:** the first-run test found messages that leak internals or give no next step.
+- **Scope:** for each case below, print the flag as the user typed it, no Zod or JS jargon
+  (`NaN`, `.0`, "Invalid input"), and one next step:
+  - `--fail-on HIGH`: accept severities case-insensitively.
+  - `--fail-on hgih`: `--fail-on must be one of: critical, high, medium, low (got "hgih")`.
+  - `--max-depth abc`, `history --limit zero`: "expected a whole number ≥ 0 (got "abc")".
+  - `--exclude /etc`: show the pattern itself, not `--exclude.0`.
+  - `scan does-not-exist`: add "run it inside your project, or pass the path to a config file".
+  - Policy file: unknown key suggests the nearest known key (`"failon"` → `failOn`); invalid
+    JSON reports line and column, like config files already do.
+- **Files touched:** `src/cli/index.ts`, `src/core/policy-config.ts`, `src/core/discovery.ts`
+  (exclude message), new `tests/cli-messages.test.ts`.
+- **Acceptance criteria:** a test per case asserts the exact message and exit 2; no CLI error
+  output in the suite matches `/NaN|Invalid input|\.\d+:|failOn|maxDepth/`.
+
+### TS-46 · `start`: clear startup errors and documented settings
+- **Priority:** P1 · **Status:** ready
+- **Rationale:** starting the API on a busy port prints a raw Node crash
+  (`Unhandled 'error' event … EADDRINUSE`); `start --help` says nothing about the port or storage.
+- **Scope:** handle listen errors: `EADDRINUSE` → "port 8080 is already in use; set PORT=…",
+  `EACCES` → permission hint; exit 2, no stack trace. `start --help` lists `PORT`, `DATA_DIR`,
+  `LOG_LEVEL` and the bind address, with defaults.
+- **Files touched:** `src/cli/index.ts`, `src/api/server.ts` (if needed), `README.md`, tests.
+- **Acceptance criteria:** a test holds a port open, runs `start` on it, and asserts exit 2, the
+  message, and no `node:events` stack in output.
+
+### TS-47 · Try-it-now examples for npm users
+- **Priority:** P2 · **Status:** ready · **Depends on:** TS-43
+- **Rationale:** the vulnerable and hardened samples exist only in the git repo, so someone who
+  installs from npm can't see the rules fire without cloning; `--help` has no examples.
+- **Scope:** ship `examples/vulnerable/mcp.json`, `examples/hardened/mcp.json` and
+  `examples/poisoned-tools-list.json` in the npm package (`files`), kept identical to the test
+  fixtures by a test; add an "Examples" section to the top-level and `scan` help; the README
+  quickstart shows how to scan the shipped examples after `npm i -g toolsentry`.
+- **Files touched:** new `examples/`, `package.json` (`files`), `src/cli/index.ts`, `README.md`, tests.
+- **Acceptance criteria:** `npm pack --dry-run` lists the three example files; a test asserts
+  they equal the fixtures byte for byte; the vulnerable example still fires all eight rules and
+  the hardened one scores 100.
 
 ### TS-03 · Suppressions with justification and expiry
 - **Priority:** P0 · **Status:** ready · **Depends on:** TS-02
