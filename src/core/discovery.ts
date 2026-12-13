@@ -47,10 +47,28 @@ export const discoveredServerSchema = z.object({
 });
 export type DiscoveredServer = z.infer<typeof discoveredServerSchema>;
 
+/**
+ * `error`: a config the user pointed at (a well-known config file, an explicit
+ * path, or stdin) could not be read or parsed. The scan is incomplete, so the
+ * CLI exits 2 (fail closed). `warning`: informational, never changes the exit code.
+ */
+export const discoveryErrorKindSchema = z.enum(["error", "warning"]);
+export type DiscoveryErrorKind = z.infer<typeof discoveryErrorKindSchema>;
+
 export const discoveryErrorSchema = z.object({
   source: z.string(),
   message: z.string(),
+  kind: discoveryErrorKindSchema,
+  /** 1-based position of a syntax error, when known. */
+  line: z.number().int().positive().optional(),
+  column: z.number().int().positive().optional(),
 });
+export type DiscoveryError = z.infer<typeof discoveryErrorSchema>;
+
+/** Errors that make a scan incomplete (exit 2 in the CLI, 422 in the API). */
+export function blockingErrors(errors: readonly DiscoveryError[]): DiscoveryError[] {
+  return errors.filter((e) => e.kind === "error");
+}
 
 export const discoveredInventorySchema = z.object({
   target: z.string(),
@@ -255,7 +273,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
   while (queue.length > 0) {
     const { dir, depth } = queue.shift()!;
     if (++visited > MAX_DIRECTORIES) {
-      inventory.errors.push({ source: target, message: `Stopped after ${MAX_DIRECTORIES} directories; narrow the path or lower --max-depth` });
+      inventory.errors.push({ source: target, kind: "warning", message: `Stopped after ${MAX_DIRECTORIES} directories; narrow the path or lower --max-depth` });
       break;
     }
 
@@ -309,25 +327,57 @@ function scanFile(inventory: DiscoveredInventory, file: string, expected: boolea
     if (!expected && statSync(file).size > MAX_CANDIDATE_BYTES) return;
     text = readFileSync(file, "utf8");
   } catch (err) {
-    if (expected) inventory.errors.push({ source: file, message: (err as Error).message });
+    const code = (err as NodeJS.ErrnoException).code;
+    inventory.errors.push({
+      source: file,
+      kind: expected ? "error" : "warning",
+      message: `Could not read the file${code ? ` (${code})` : ""}`,
+    });
     return;
   }
   const found = discoverFromText(text, file);
-  if (expected || found.servers.length > 0) mergeInto(inventory, found);
+  if (expected) {
+    mergeInto(inventory, found);
+  } else if (found.servers.length > 0) {
+    mergeInto(inventory, found);
+  } else {
+    // An opportunistic `*mcp*.json` / `*tools*.json` match that doesn't parse is
+    // worth a warning, but it was never declared as a config, so it can't fail the scan.
+    const broken = found.errors.filter((e) => e.kind === "error");
+    if (broken.length > 0) {
+      inventory.sources.push(file);
+      inventory.errors.push(...broken.map((e) => ({ ...e, kind: "warning" as const })));
+    }
+  }
 }
 
-/** Parse JSON / JSONC text and normalize it. */
+/** Parse JSON / JSONC text and normalize it. A syntax error is a blocking `error`. */
 export function discoverFromText(text: string, source = "inline"): DiscoveredInventory {
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], errors: [] };
+  if (text.trim() === "" || text.trim() === "﻿") {
+    inventory.errors.push({
+      source,
+      kind: "error",
+      message: 'Empty input: expected a JSON object such as { "mcpServers": { … } }',
+    });
+    return inventory;
+  }
   let json: unknown;
   try {
     json = parseJsonc(text);
-  } catch (err) {
-    return {
-      target: source,
-      sources: [source],
-      servers: [],
-      errors: [{ source, message: `Invalid JSON: ${(err as Error).message}` }],
-    };
+  } catch {
+    // Never surface the parser's own message: Node's JSON errors quote file
+    // content, and config files often hold secrets. Report position + reason only.
+    const syntax = locateJsonSyntaxError(stripJsonc(text));
+    inventory.errors.push({
+      source,
+      kind: "error",
+      message: syntax
+        ? `Invalid JSON: ${syntax.reason}`
+        : "Invalid JSON",
+      ...(syntax ? { line: syntax.line, column: syntax.column } : {}),
+    });
+    return inventory;
   }
   return discoverFromJson(json, source, text);
 }
@@ -374,12 +424,21 @@ export function discoverFromJson(
     });
   }
 
-  if (serverMaps.length === 0 && !looseTools && !isKnownConfigFile(source)) {
-    inventory.errors.push({
-      source,
-      message:
-        "No MCP servers or tool definitions found (expected `mcpServers`, `servers`, `tools`, or a tool array)",
-    });
+  if (serverMaps.length === 0 && !looseTools) {
+    if (!isKnownConfigFile(source)) {
+      inventory.errors.push({
+        source,
+        kind: "warning",
+        message:
+          "No MCP servers or tool definitions found (expected `mcpServers`, `servers`, `tools`, or a tool array)",
+      });
+    } else if (!isRecord(json)) {
+      inventory.errors.push({
+        source,
+        kind: "warning",
+        message: "Top level is not a JSON object; expected { \"mcpServers\": { … } } or { \"servers\": { … } }",
+      });
+    }
   }
   return inventory;
 }
@@ -541,52 +600,198 @@ class LineLocator {
  * without touching string contents.
  */
 export function parseJsonc(text: string): unknown {
-  let out = "";
-  let i = 0;
+  return JSON.parse(stripJsonc(text));
+}
+
+/**
+ * Blanks out JSONC-only syntax (comments, trailing commas, a leading BOM) with
+ * spaces, keeping newlines, so every character stays at its original offset and
+ * syntax errors can be reported at the right line and column.
+ */
+export function stripJsonc(text: string): string {
+  const out: string[] = [];
   const n = text.length;
+  let i = 0;
+  if (text.charCodeAt(0) === 0xfeff) {
+    out.push(" ");
+    i = 1;
+  }
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to; k++) out.push(text[k] === "\n" || text[k] === "\r" ? text[k]! : " ");
+  };
   while (i < n) {
     const ch = text[i]!;
     if (ch === '"') {
       let j = i + 1;
       while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
+      const end = Math.min(j + 1, n);
+      out.push(text.slice(i, end));
+      i = end;
     } else if (ch === "/" && text[i + 1] === "/") {
-      while (i < n && text[i] !== "\n") i++;
+      let j = i;
+      while (j < n && text[j] !== "\n") j++;
+      blank(i, j);
+      i = j;
     } else if (ch === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end === -1 ? n : end + 2;
+      const close = text.indexOf("*/", i + 2);
+      const j = close === -1 ? n : close + 2;
+      blank(i, j);
+      i = j;
+    } else if (ch === ",") {
+      let j = i + 1;
+      // Skip whitespace and comments to see whether a closing bracket follows.
+      for (;;) {
+        while (j < n && /\s/.test(text[j]!)) j++;
+        if (text[j] === "/" && text[j + 1] === "/") {
+          while (j < n && text[j] !== "\n") j++;
+        } else if (text[j] === "/" && text[j + 1] === "*") {
+          const close = text.indexOf("*/", j + 2);
+          j = close === -1 ? n : close + 2;
+        } else break;
+      }
+      out.push(text[j] === "}" || text[j] === "]" ? " " : ",");
+      i++;
     } else {
-      out += ch;
+      out.push(ch);
       i++;
     }
   }
-  return JSON.parse(stripTrailingCommas(out));
+  return out.join("");
 }
 
-function stripTrailingCommas(text: string): string {
-  let out = "";
-  let i = 0;
+/** Sticky, anchored at `lastIndex`; no nested or overlapping quantifiers (linear). */
+const JSON_NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+export interface JsonSyntaxError {
+  /** 1-based. */
+  readonly line: number;
+  /** 1-based, in UTF-16 code units. */
+  readonly column: number;
+  /** Generic reason; never quotes input content. */
+  readonly reason: string;
+}
+
+/**
+ * Finds the first JSON syntax error in `text` (already passed through
+ * `stripJsonc`). Iterative, linear time, no recursion, so deeply nested or
+ * huge input can't overflow the stack. Returns `undefined` if `text` is valid.
+ */
+export function locateJsonSyntaxError(text: string): JsonSyntaxError | undefined {
   const n = text.length;
-  while (i < n) {
-    const ch = text[i]!;
-    if (ch === '"') {
-      let j = i + 1;
-      while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
-      continue;
-    }
-    if (ch === ",") {
-      let j = i + 1;
-      while (j < n && /\s/.test(text[j]!)) j++;
-      if (text[j] === "}" || text[j] === "]") {
-        i++;
-        continue;
+  const stack: Array<"o" | "a"> = [];
+  let i = 0;
+  let mode: "value" | "key" | "after" = "value";
+
+  const fail = (at: number, reason: string): JsonSyntaxError => {
+    let line = 1;
+    let lineStart = 0;
+    for (let k = 0; k < at && k < n; k++) {
+      if (text[k] === "\n") {
+        line++;
+        lineStart = k + 1;
       }
     }
-    out += ch;
+    return { line, column: Math.min(at, n) - lineStart + 1, reason: at >= n ? `unexpected end of input (${reason})` : reason };
+  };
+  const ws = () => {
+    while (i < n && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) i++;
+  };
+  /** Consumes a string starting at `i` (which is `"`); returns an error or undefined. */
+  const string = (): JsonSyntaxError | undefined => {
     i++;
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === 0x22) {
+        i++;
+        return undefined;
+      }
+      if (c < 0x20) return fail(i, "control character or line break inside a string");
+      if (c === 0x5c) {
+        const e = text[i + 1];
+        if (e === "u") {
+          if (!/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) return fail(i, "invalid \\u escape in a string");
+          i += 6;
+        } else if (e !== undefined && '"\\/bfnrt'.includes(e)) {
+          i += 2;
+        } else {
+          return fail(i, "invalid escape sequence in a string");
+        }
+        continue;
+      }
+      i++;
+    }
+    return fail(n, "unterminated string");
+  };
+
+  for (;;) {
+    ws();
+    if (mode === "key") {
+      if (text[i] !== '"') return fail(i, "expected a property name in double quotes");
+      const err = string();
+      if (err) return err;
+      ws();
+      if (text[i] !== ":") return fail(i, "expected ':' after the property name");
+      i++;
+      mode = "value";
+      continue;
+    }
+    if (mode === "value") {
+      const c = text[i];
+      if (c === "{") {
+        i++;
+        ws();
+        if (text[i] === "}") {
+          i++;
+          mode = "after";
+        } else {
+          stack.push("o");
+          mode = "key";
+        }
+      } else if (c === "[") {
+        i++;
+        ws();
+        if (text[i] === "]") {
+          i++;
+          mode = "after";
+        } else {
+          stack.push("a");
+          mode = "value";
+        }
+      } else if (c === '"') {
+        const err = string();
+        if (err) return err;
+        mode = "after";
+      } else if (c !== undefined && /[-0-9]/.test(c)) {
+        JSON_NUMBER.lastIndex = i;
+        const m = JSON_NUMBER.exec(text);
+        if (!m) return fail(i, "invalid number");
+        i += m[0].length;
+        mode = "after";
+      } else if (text.startsWith("true", i) || text.startsWith("null", i)) {
+        i += 4;
+        mode = "after";
+      } else if (text.startsWith("false", i)) {
+        i += 5;
+        mode = "after";
+      } else {
+        return fail(i, c === undefined ? "expected a value" : "expected a value (object, array, string, number, true, false or null)");
+      }
+      continue;
+    }
+    // mode === "after": a value just ended.
+    const top = stack[stack.length - 1];
+    if (top === undefined) {
+      return i < n ? fail(i, "unexpected content after the end of the JSON value") : undefined;
+    }
+    const c = text[i];
+    if (c === ",") {
+      i++;
+      mode = top === "o" ? "key" : "value";
+    } else if ((top === "o" && c === "}") || (top === "a" && c === "]")) {
+      i++;
+      stack.pop();
+    } else {
+      return fail(i, top === "o" ? "expected ',' or '}'" : "expected ',' or ']'");
+    }
   }
-  return out;
 }

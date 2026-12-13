@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { relative, sep } from "node:path";
+import type { DiscoveryError } from "./discovery.js";
 import { RULES, SEVERITY_RANK, type Finding, type Rule, type Severity } from "./rules.js";
 
 export const SEVERITY_PENALTY: Record<Severity, number> = { critical: 25, high: 15, medium: 8, low: 3 };
@@ -79,6 +80,33 @@ export interface SarifOptions {
   version?: string;
   /** Paths in the log are made relative to this directory (default: cwd). */
   baseDir?: string;
+  /**
+   * Discovery errors and warnings. When given, the run gets an `invocations`
+   * entry: blocking errors set `executionSuccessful: false` and every item
+   * becomes a `toolExecutionNotification`, so an unreadable config is visible
+   * in Code Scanning instead of looking like a clean run.
+   */
+  errors?: readonly DiscoveryError[];
+}
+
+function sarifInvocation(errors: readonly DiscoveryError[], baseDir: string) {
+  return {
+    executionSuccessful: !errors.some((e) => e.kind === "error"),
+    toolExecutionNotifications: errors.map((e) => ({
+      level: e.kind === "error" ? ("error" as const) : ("warning" as const),
+      message: { text: e.message },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: toUri(e.source, baseDir) },
+            ...(e.line !== undefined
+              ? { region: { startLine: e.line, ...(e.column !== undefined ? { startColumn: e.column } : {}) } }
+              : {}),
+          },
+        },
+      ],
+    })),
+  };
 }
 
 function toUri(source: string, baseDir: string): string {
@@ -123,6 +151,7 @@ export function toSarif(findings: readonly Finding[], options: SarifOptions = {}
             rules: RULES.map(sarifRule),
           },
         },
+        ...(options.errors !== undefined ? { invocations: [sarifInvocation(options.errors, baseDir)] } : {}),
         results: findings.map((finding) => ({
           ruleId: finding.ruleId,
           ruleIndex: ruleIndex.get(finding.ruleId) ?? -1,
