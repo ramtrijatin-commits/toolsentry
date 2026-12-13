@@ -161,6 +161,21 @@ export const excludePatternSchema = z
   );
 
 /**
+ * Optional work counter for the glob matcher: one step per inner-loop
+ * iteration. Lets tests prove a worst-case bound on the work done, which is
+ * independent of machine speed and load (unlike wall-clock timing).
+ */
+export interface MatchStats {
+  steps: number;
+  /** If set, matching throws once `steps` exceeds it, so a blow-up fails fast instead of hanging. */
+  readonly budget?: number;
+}
+
+function tick(stats: MatchStats): void {
+  if (++stats.steps > (stats.budget ?? Infinity)) throw new Error(`glob matcher exceeded its step budget (${stats.budget})`);
+}
+
+/**
  * Matches one path segment against one pattern segment: `*` = any run of
  * characters, `?` = one character, everything else literal. Greedy
  * two-pointer matching: O(pattern × segment) worst case, no regex, so no
@@ -168,12 +183,13 @@ export const excludePatternSchema = z
  * patterns like `*a*a*a*a*a`, which matters because patterns can come from
  * the HTTP API).
  */
-function matchSegment(pattern: string, segment: string): boolean {
+function matchSegment(pattern: string, segment: string, stats?: MatchStats): boolean {
   let p = 0;
   let s = 0;
   let star = -1;
   let resume = 0;
   while (s < segment.length) {
+    if (stats) tick(stats);
     if (p < pattern.length && (pattern[p] === "?" || pattern[p] === segment[s])) {
       p++;
       s++;
@@ -187,21 +203,25 @@ function matchSegment(pattern: string, segment: string): boolean {
       return false;
     }
   }
-  while (p < pattern.length && pattern[p] === "*") p++;
+  while (p < pattern.length && pattern[p] === "*") {
+    if (stats) tick(stats);
+    p++;
+  }
   return p === pattern.length;
 }
 
 /** `**` as a whole segment matches zero or more segments. Bottom-up DP: O(pattern segments × path segments). */
-function matchSegments(pattern: readonly string[], path: readonly string[]): boolean {
+function matchSegments(pattern: readonly string[], path: readonly string[], stats?: MatchStats): boolean {
   let next: boolean[] = new Array<boolean>(path.length + 1).fill(false);
   next[path.length] = true;
   for (let i = pattern.length - 1; i >= 0; i--) {
     const current: boolean[] = new Array<boolean>(path.length + 1).fill(false);
     for (let j = path.length; j >= 0; j--) {
+      if (stats) tick(stats);
       current[j] =
         pattern[i] === "**"
           ? next[j]! || (j < path.length && current[j + 1]!)
-          : j < path.length && matchSegment(pattern[i]!, path[j]!) && next[j + 1]!;
+          : j < path.length && matchSegment(pattern[i]!, path[j]!, stats) && next[j + 1]!;
     }
     next = current;
   }
@@ -215,7 +235,11 @@ function matchSegments(pattern: readonly string[], path: readonly string[]): boo
  * excluded when it or any parent directory matches, so `dir/**` and `dir` both
  * prune `dir` without reading it.
  */
-export function createExcluder(root: string, patterns: readonly string[] = []): (absolutePath: string) => boolean {
+export function createExcluder(
+  root: string,
+  patterns: readonly string[] = [],
+  stats?: MatchStats,
+): (absolutePath: string) => boolean {
   if (patterns.length === 0) return () => false;
   const compiled = patterns.map((p) => {
     const segments = p.split("/");
@@ -233,7 +257,7 @@ export function createExcluder(root: string, patterns: readonly string[] = []): 
         compiled.some(
           (pattern) =>
             (pattern.fixedDepth === undefined || pattern.fixedDepth === segments.length) &&
-            matchSegments(pattern.segments, segments),
+            matchSegments(pattern.segments, segments, stats),
         );
       if (cache.size < 100_000) cache.set(key, hit);
     }
