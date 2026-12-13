@@ -51,7 +51,7 @@ the 2026 static attack surface.
   - Patterns containing `..` or absolute paths are rejected with a clear error (no traversal semantics).
 
 ### TS-02 · Policy file `toolsentry.config.json`
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#9)
 - **Rationale:** Policy-as-Code: CI behaviour versioned with the repo instead of CLI flags.
 - **Scope:** Zod-validated config auto-loaded from the scan root (or `--config <path>`):
   `exclude[]`, `failOn`, `rules: { "<ID>": { enabled?, severity? } }`. CLI flags override file.

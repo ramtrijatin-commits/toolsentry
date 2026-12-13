@@ -151,6 +151,7 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low
+  --config <path>            Policy file to use instead of ./toolsentry.config.json
   --no-save                  Don't record the scan in local history
 
 toolsentry history [-n 20] [--json]   Recent scans from local SQLite
@@ -158,7 +159,8 @@ toolsentry start                      Start the HTTP API
 toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
-Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error.
+Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error
+(including an invalid policy file).
 
 **`--exclude` globs** support `*` and `?` (within one path segment) and `**` (any number of
 directories); braces and character classes are not supported. Wildcards also match dot-files.
@@ -166,6 +168,43 @@ Excluding a directory (`dir` or `dir/**`) skips everything under it without read
 Patterns must be relative: absolute paths, `~` and `..` are rejected. Matching is
 case-sensitive. Excludes apply to directory scans, not to a single file passed as the path.
 The HTTP API accepts the same patterns as `"exclude": [...]` in `POST /v1/scan`.
+
+### Policy file (`toolsentry.config.json`)
+
+Version CI behaviour with the repo instead of CLI flags. `toolsentry scan` loads
+`toolsentry.config.json` from the scanned directory (or the directory of a scanned file), or
+the file given with `--config <path>`:
+
+```json
+{
+  "exclude": ["tests/fixtures/**"],
+  "failOn": "high",
+  "rules": {
+    "MCP-08": { "enabled": false },
+    "MCP-07": { "severity": "low" }
+  }
+}
+```
+
+| Key | Type | Effect |
+|---|---|---|
+| `exclude` | glob[] (max 32) | Same as `--exclude`; same pattern rules |
+| `failOn` | `critical` \| `high` \| `medium` \| `low` | Same as `--fail-on` |
+| `rules.<ID>.enabled` | boolean | `false` skips the rule entirely |
+| `rules.<ID>.severity` | severity | Re-labels the rule's findings (score, `--fail-on`, JSON and SARIF level) |
+| `$schema` | string | Ignored (editor hint) |
+
+- **Precedence:** CLI flags > config file > built-in defaults. A CLI `--exclude` *replaces* the
+  file's `exclude` list; `--fail-on` replaces `failOn`.
+- **Strict:** unknown keys, unknown rule IDs (case-sensitive) and invalid values are errors: the
+  scan exits `2` with a path-qualified message such as
+  `toolsentry.config.json: rules.MCP-01.severity: Invalid option …`. A config is never silently ignored.
+- Disabling or downgrading a **Critical** rule prints a warning in human output.
+- JSON only, max 256 KiB. An auto-discovered config that is a symlink pointing outside the scanned
+  directory is refused; pass it with `--config` if that is intended.
+- Stdin scans (`scan -`) use only `--config`; nothing is auto-loaded.
+- The **HTTP API never loads a policy file** and accepts no config path, so `POST /v1/scan` gains no
+  new file-read surface.
 
 ## HTTP API
 
@@ -186,7 +225,7 @@ curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' -d '{"pa
 curl 'localhost:8080/v1/scans?limit=10'
 ```
 
-Path scans are confined to `SCAN_ROOT` (default: the server's working directory). Paths that escape it, including through symlinks, get `403`.
+Path scans are confined to `SCAN_ROOT` (default: the server's working directory). Paths that escape it, including through symlinks, get `403`. A `toolsentry.config.json` under `SCAN_ROOT` is not applied to API scans.
 
 ## Configuration
 
