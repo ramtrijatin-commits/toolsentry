@@ -181,6 +181,9 @@ program
     } else {
       if (loaded) console.log(`\nPolicy: ${loaded.path}`);
       console.log(renderScan(result));
+      if (result.id !== undefined && database?.created) {
+        console.log(`Scan history is kept in ${database.path} (set DATA_DIR to move it, or pass --no-save).\n`);
+      }
       if (result.inventory.sources.length === 0 && !options.recursive && path !== "-" && isDirectory(path)) {
         console.log(`Tip: subdirectories aren't searched by default. Try: toolsentry scan ${shellQuote(path)} --recursive\n`);
       }
@@ -256,7 +259,7 @@ program
     try {
       database = createDatabase();
       database.db.run("SELECT 1");
-      checks.push({ name: "sqlite", ok: true, detail: database.path });
+      checks.push({ name: "sqlite", ok: true, detail: `scan history: ${database.path}` });
     } catch (err) {
       checks.push({ name: "sqlite", ok: false, detail: (err as Error).message });
     }

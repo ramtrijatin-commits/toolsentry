@@ -5,11 +5,36 @@
  * before use elsewhere in `src/`. Never log the parsed config wholesale if
  * secrets are ever added to this schema — log individual safe fields instead.
  */
+import { homedir } from "node:os";
+import { isAbsolute, join, posix, win32 } from "node:path";
 import { z } from "zod";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Per-user directory for scan history, so `toolsentry scan` never writes into
+ * the project it scans: `$XDG_DATA_HOME/toolsentry`, else
+ * `~/.local/share/toolsentry` (macOS, Linux) or `%LOCALAPPDATA%\toolsentry`
+ * (Windows). `DATA_DIR` overrides it (the Docker image uses `/data`).
+ */
+export function defaultDataDir(env: Env = process.env, platform: NodeJS.Platform = process.platform): string {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env.XDG_DATA_HOME;
+  // The XDG spec says relative values are invalid and must be ignored.
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolsentry");
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA;
+    if (local && win32.isAbsolute(local)) return win32.join(local, "toolsentry");
+    return win32.join(env.USERPROFILE || homedir(), "AppData", "Local", "toolsentry");
+  }
+  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
+  return join(home, ".local", "share", "toolsentry");
+}
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().max(65535).default(8080),
-  DATA_DIR: z.string().min(1).default("./data"),
+  /** Scan-history directory; defaults to `defaultDataDir()` (outside the user's repo). */
+  DATA_DIR: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   /**
    * `POST /v1/scan` with `{ "path" }` may only read inside this directory
@@ -19,7 +44,7 @@ const envSchema = z.object({
   SCAN_ROOT: z.string().min(1).optional(),
 });
 
-export type AppConfig = z.infer<typeof envSchema>;
+export type AppConfig = Omit<z.infer<typeof envSchema>, "DATA_DIR"> & { DATA_DIR: string };
 
 /**
  * Parses and validates the given environment source (defaults to
@@ -27,7 +52,7 @@ export type AppConfig = z.infer<typeof envSchema>;
  * invalid config is caught immediately at boot rather than surfacing as a
  * confusing runtime failure later.
  */
-export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+export function loadConfig(env: Env = process.env, platform: NodeJS.Platform = process.platform): AppConfig {
   const result = envSchema.safeParse(env);
   if (!result.success) {
     const issues = result.error.issues
@@ -35,7 +60,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .join("\n");
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
-  return result.data;
+  return { ...result.data, DATA_DIR: result.data.DATA_DIR ?? defaultDataDir(env, platform) };
 }
 
 /** Process-wide config, loaded once from `process.env`. */

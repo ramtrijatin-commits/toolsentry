@@ -6,11 +6,12 @@
  * original `DatabaseSync`; we prefer `Database` when present and fall back
  * to `DatabaseSync` so this keeps working on earlier Node 26 patch releases.
  *
- * Boots with "zero config": the configured `DATA_DIR` is created
+ * Boots with "zero config": the configured `DATA_DIR` (by default a per-user
+ * directory outside the scanned project, see `defaultDataDir`) is created
  * automatically if missing, and the `scans` / `findings` tables are
  * created on first connect if they don't already exist.
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import * as sqlite from "node:sqlite";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
@@ -25,6 +26,8 @@ const SqliteCtor: typeof sqlite.DatabaseSync =
 export interface Database {
   readonly db: NodeSQLiteDatabase;
   readonly path: string;
+  /** True when this call created the database file. */
+  readonly created: boolean;
   close(): void;
 }
 
@@ -35,6 +38,7 @@ export interface Database {
 export function createDatabase(dataDir: string = config.DATA_DIR): Database {
   mkdirSync(dataDir, { recursive: true });
   const path = join(dataDir, "app.db");
+  const created = !existsSync(path);
 
   const client = new SqliteCtor(path);
   client.exec("PRAGMA journal_mode = WAL;");
@@ -70,6 +74,7 @@ export function createDatabase(dataDir: string = config.DATA_DIR): Database {
   return {
     db,
     path,
+    created,
     close: () => client.close(),
   };
 }
