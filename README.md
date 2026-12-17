@@ -267,6 +267,11 @@ Path scans are confined to `SCAN_ROOT` (default: the server's working directory)
 | `SCAN_ROOT` | server cwd | Directory that `POST /v1/scan {"path"}` may read |
 | `LOG_LEVEL` | `info` | `debug` · `info` · `warn` · `error` |
 
+`toolsentry start` also reads a `.env` file from the directory it is started in. Variables
+already set in the environment take precedence. `scan`, `history` and `doctor` never read `.env`,
+so a project you scan cannot change where toolsentry writes or how it behaves. An invalid value
+(for example `PORT=abc`) is reported in one line and exits `2`.
+
 ### Where scan history is stored
 
 `toolsentry scan` records each scan (target path, score, findings) in a local SQLite file,

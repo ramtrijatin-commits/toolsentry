@@ -2,7 +2,7 @@
  * Public library entrypoint (open-source). Re-exports the pieces that are
  * useful to consume programmatically, e.g. from `ee/` feature loaders.
  */
-export { config, loadConfig, type AppConfig } from "./config.js";
+export { ConfigError, getConfig, loadConfig, type AppConfig } from "./config.js";
 export {
   discover,
   discoverFromJson,

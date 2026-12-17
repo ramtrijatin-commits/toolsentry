@@ -52,6 +52,13 @@ relative to npm.
   Commander's "Did you mean …?" hint. Exit `1` only means findings at or above `--fail-on` (TS-43).
 - A ReDoS guard test for `--exclude` measured wall-clock time and failed intermittently under
   load. It now counts the matcher's steps against a fixed budget.
+- **A scanned project's `.env` no longer configures toolsentry.** Every command loaded `.env`
+  from the working directory, so a `DATA_DIR=./data` line put scan history back inside the
+  scanned project, and an invalid value such as `PORT=abc` crashed `scan` with a stack trace
+  and exit `1`. Now only `start` reads `.env`. An invalid environment value is a one-line error
+  with exit `2` (`doctor` reports it as a failed check), and the message names the variable,
+  never its value. Library users: `config` is replaced by `getConfig()`, which validates on
+  first use instead of at import (#18).
 
 [Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/commits/main
 [0.1.0]: https://github.com/ramtrijatin-commits/toolsentry/commits/main

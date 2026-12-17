@@ -46,22 +46,32 @@ const envSchema = z.object({
 
 export type AppConfig = Omit<z.infer<typeof envSchema>, "DATA_DIR"> & { DATA_DIR: string };
 
+/** An environment variable has an invalid value. The message is one line and never quotes the value. */
+export class ConfigError extends Error {
+  override readonly name = "ConfigError";
+}
+
 /**
  * Parses and validates the given environment source (defaults to
- * `process.env`). Throws a descriptive error if validation fails, so
- * invalid config is caught immediately at boot rather than surfacing as a
- * confusing runtime failure later.
+ * `process.env`). Throws a one-line `ConfigError` naming each invalid
+ * variable (never its value, which could be a secret), so the CLI can
+ * report it as a usage error instead of crashing.
  */
 export function loadConfig(env: Env = process.env, platform: NodeJS.Platform = process.platform): AppConfig {
   const result = envSchema.safeParse(env);
   if (!result.success) {
-    const issues = result.error.issues
-      .map((issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`)
-      .join("\n");
-    throw new Error(`Invalid environment configuration:\n${issues}`);
+    const issues = result.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ");
+    throw new ConfigError(`invalid environment configuration: ${issues}`);
   }
   return { ...result.data, DATA_DIR: result.data.DATA_DIR ?? defaultDataDir(env, platform) };
 }
 
-/** Process-wide config, loaded once from `process.env`. */
-export const config: AppConfig = loadConfig();
+let cached: AppConfig | undefined;
+
+/**
+ * Process-wide config, loaded from `process.env` on first use (not at import
+ * time, so an invalid value surfaces where the caller can handle it).
+ */
+export function getConfig(): AppConfig {
+  return (cached ??= loadConfig());
+}

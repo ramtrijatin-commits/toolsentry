@@ -13,7 +13,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { config } from "../config.js";
+import { getConfig } from "../config.js";
 import { blockingErrors } from "../core/discovery.js";
 import { Engine, scanInputSchema } from "../core/engine.js";
 import type { Database } from "../db/index.js";
@@ -46,7 +46,7 @@ function confine(root: string, requested: string): string | undefined {
 
 export function createApp(options: CreateAppOptions = {}) {
   const engine = options.engine ?? new Engine(options.database);
-  const scanRoot = resolve(options.scanRoot ?? config.SCAN_ROOT ?? process.cwd());
+  const scanRoot = resolve(options.scanRoot ?? getConfig().SCAN_ROOT ?? process.cwd());
   const app = new Hono();
 
   app.get("/health", (c) => {
