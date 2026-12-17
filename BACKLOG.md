@@ -156,6 +156,22 @@ the 2026 static attack surface.
   they equal the fixtures byte for byte; the vulnerable example still fires all eight rules and
   the hardened one scores 100.
 
+### TS-48 · Deterministic bound for the worst-case `--exclude` pattern test
+- **Priority:** P1 · **Status:** ready · **Depends on:** —
+- **Rationale:** `tests/exclude.test.ts` › "stays fast with the maximum number of worst-case
+  patterns" still checks wall-clock time (`< 4000 ms`). Under heavy load (load average ≈ 20) it
+  took 5.3–6.6 s, and the full suite failed while it passed when run alone (evidence: comment on
+  #14, issue #19). #14 already moved the other ReDoS guard to a step count. Logged by the PM gate
+  (Muse) as a non-blocking follow-up to 0.1.0.
+- **Scope:** replace the timing assertion with the `MatchStats` step budget from #14: run the same
+  32 patterns × 5,000 paths with a `stats` counter, assert the steps stay under a fixed budget
+  derived from the matcher's bound, and set `budget` so a regression throws fast instead of hanging.
+- **Files touched:** `tests/exclude.test.ts` (and `src/core/discovery.ts` only if a counter is missing).
+- **Acceptance criteria:** no `performance.now()` left in `tests/exclude.test.ts`. The budget is
+  no looser than the current 4 s bound implies: the PR shows the measured step count and the
+  budget, and a deliberately quadratic matcher exceeds it. Three consecutive full `npm test` runs
+  pass on a loaded machine.
+
 ### TS-03 · Suppressions with justification and expiry
 - **Priority:** P0 · **Status:** ready · **Depends on:** TS-02
 - **Rationale:** noisy scanners get removed from CI; suppressions must be auditable, not silent.
