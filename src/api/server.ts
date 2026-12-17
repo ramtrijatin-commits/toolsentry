@@ -2,7 +2,8 @@
  * Hono HTTP API (open-source).
  *
  *   GET  /health    liveness/readiness probe
- *   POST /v1/scan   scan an inline MCP config / tool JSON, or a path under SCAN_ROOT
+ *   POST /v1/scan   scan an inline MCP config / tool JSON (object, or JSON/JSONC text),
+ *                   or a path under SCAN_ROOT; 422 when a config can't be parsed
  *   GET  /v1/scans  recent scan history
  *
  * All request payloads are validated with Zod before reaching the engine.
@@ -13,6 +14,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { config } from "../config.js";
+import { blockingErrors } from "../core/discovery.js";
 import { Engine, scanInputSchema } from "../core/engine.js";
 import type { Database } from "../db/index.js";
 import { VERSION } from "../version.js";
@@ -84,6 +86,12 @@ export function createApp(options: CreateAppOptions = {}) {
 
       try {
         const result = await engine.scan(input);
+        // Fail closed: a config that could not be read means the scan is
+        // incomplete. The partial result is still returned for context.
+        const unreadable = blockingErrors(result.inventory.errors);
+        if (unreadable.length > 0) {
+          return c.json({ error: "Could not read every config; the scan is incomplete", errors: unreadable, result }, 422);
+        }
         return c.json(result, 200);
       } catch (err) {
         const message = (err as Error).message;

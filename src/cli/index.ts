@@ -11,12 +11,13 @@
  */
 import "dotenv/config";
 import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
 import { config, loadConfig } from "../config.js";
-import { DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
+import { blockingErrors, DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import { CONFIG_FILENAME, loadPolicyConfig, policyWarnings, resolvePolicy, type LoadedPolicyConfig } from "../core/policy-config.js";
 import { severitySchema } from "../core/rules.js";
@@ -56,6 +57,35 @@ function isDirectory(path: string): boolean {
 /** Quotes a path for copy-paste into a POSIX shell when it needs it. */
 function shellQuote(path: string): string {
   return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/** stderr text for configs that could not be read: what, where, and what to do next. */
+function unreadableMessage(errors: ReturnType<typeof blockingErrors>, path: string): string {
+  const lines = [`toolsentry: error: could not read ${errors.length === 1 ? "1 config file" : `${errors.length} config files`}, so the scan is incomplete:`];
+  for (const e of errors) {
+    const where = e.source === "stdin" ? "stdin" : relativeToCwd(e.source);
+    lines.push(`  ${where}${e.line !== undefined ? `:${e.line}:${e.column ?? 1}` : ""}: ${e.message}`);
+  }
+  if (path !== "-" && isDirectory(path)) {
+    const root = resolve(path);
+    const patterns = errors
+      .map((e) => relative(root, e.source))
+      .filter((rel) => rel !== "" && !rel.startsWith("..") && !isAbsolute(rel))
+      .map((rel) => `--exclude ${shellQuote(rel.split(sep).join("/"))}`);
+    lines.push(
+      patterns.length > 0
+        ? `Fix the file${errors.length === 1 ? "" : "s"}, or skip ${errors.length === 1 ? "it" : "them"} with ${patterns.join(" ")}`
+        : "Fix the files and run the scan again.",
+    );
+  } else {
+    lines.push(path === "-" ? "Fix the input and run the scan again." : "Fix the file and run the scan again.");
+  }
+  return lines.join("\n");
+}
+
+function relativeToCwd(file: string): string {
+  const rel = relative(process.cwd(), file);
+  return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? file : rel;
 }
 
 function fail(message: string): never {
@@ -145,7 +175,7 @@ program
     }
 
     if (options.sarif) {
-      console.log(JSON.stringify(toSarif(result.findings, { version: VERSION }), null, 2));
+      console.log(JSON.stringify(toSarif(result.findings, { version: VERSION, errors: result.inventory.errors }), null, 2));
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
@@ -159,6 +189,14 @@ program
     if (policy.failOn && exceedsThreshold(result.findings, policy.failOn)) {
       if (!machineOutput) console.error(`toolsentry: failing — findings at or above "${policy.failOn}"`);
       process.exitCode = 1;
+    }
+
+    // Fail closed: a config we were pointed at but could not read means the
+    // scan is incomplete, so it must never pass CI. Takes precedence over exit 1.
+    const unreadable = blockingErrors(result.inventory.errors);
+    if (unreadable.length > 0) {
+      console.error(unreadableMessage(unreadable, path));
+      process.exitCode = EXIT_ERROR;
     }
   });
 
