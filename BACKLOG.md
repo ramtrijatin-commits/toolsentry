@@ -102,7 +102,7 @@ the 2026 static attack surface.
   below and at the threshold. Each asserts its exit code, and that no usage error exits 1.
 
 ### TS-44 · Keep scan history out of the user's repository
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#12)
 - **Rationale:** `DATA_DIR` defaults to `./data`, so `npx toolsentry scan` run inside a project
   creates `data/app.db` there, which can end up committed (it holds scan targets and findings).
 - **Scope:** default `DATA_DIR` becomes a per-user directory: `$XDG_DATA_HOME/toolsentry`, else

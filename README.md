@@ -255,10 +255,25 @@ Path scans are confined to `SCAN_ROOT` (default: the server's working directory)
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATA_DIR` | `./data` | Where `app.db` (scan history) lives. Auto-created. |
+| `DATA_DIR` | per-user, see below | Where `app.db` (scan history) lives. Auto-created. |
 | `PORT` | `8080` | HTTP API port |
 | `SCAN_ROOT` | server cwd | Directory that `POST /v1/scan {"path"}` may read |
 | `LOG_LEVEL` | `info` | `debug` · `info` · `warn` · `error` |
+
+### Where scan history is stored
+
+`toolsentry scan` records each scan (target path, score, findings) in a local SQLite file,
+`app.db`. It is kept **outside your project**, so scanning a repository never adds files to it:
+
+| Platform | Default location |
+|---|---|
+| Linux, macOS | `$XDG_DATA_HOME/toolsentry` if set, else `~/.local/share/toolsentry` |
+| Windows | `%LOCALAPPDATA%\toolsentry` |
+
+The first scan that creates the file prints its path, and `toolsentry doctor` shows it.
+Set `DATA_DIR` to put it elsewhere (the Docker image uses `/data`), or pass `--no-save` to skip
+recording a scan. Earlier development builds used `./data` in the working directory; history
+there is not moved automatically. Read it with `DATA_DIR=./data toolsentry history`.
 
 ## Programmatic use
 

@@ -16,6 +16,9 @@ changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 - Project renamed from `agentward` to `toolsentry`.
+- Scan history (`app.db`) now defaults to a per-user directory (`$XDG_DATA_HOME/toolsentry`,
+  `~/.local/share/toolsentry`, or `%LOCALAPPDATA%\toolsentry`) instead of `./data`, so `scan`
+  no longer writes into the scanned project. `DATA_DIR` still overrides it (TS-44).
 
 ## [0.1.0]
 
