@@ -10,14 +10,14 @@
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
  * (including unknown commands/options, unreadable configs and doctor failures)
  */
-import "dotenv/config";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
+import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
-import { config, loadConfig } from "../config.js";
+import { ConfigError, getConfig, loadConfig } from "../config.js";
 import { blockingErrors, DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import { CONFIG_FILENAME, loadPolicyConfig, policyWarnings, resolvePolicy, type LoadedPolicyConfig } from "../core/policy-config.js";
@@ -130,7 +130,24 @@ program
   // subcommands are added, so they inherit it.
   .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : EXIT_ERROR))
   .showSuggestionAfterError(true)
-  .addHelpText("after", EXIT_CODES_HELP);
+  .addHelpText("after", EXIT_CODES_HELP)
+  .hook("preAction", (_program, command) => {
+    // `.env` is for running the server, so only `start` reads it (from the
+    // working directory). `scan`, `history` and `doctor` never do: a scanned
+    // project must not configure the scanner, e.g. point DATA_DIR back into
+    // itself. Variables already set in the environment win over `.env`.
+    if (command.name() === "start") loadDotenv({ quiet: true });
+    // Validate the environment before the command runs, so an invalid value
+    // is a one-line usage error (exit 2), never a stack trace or a misleading
+    // exit 1. `doctor` reports it as a failed check instead.
+    if (command.name() === "doctor") return;
+    try {
+      getConfig();
+    } catch (err) {
+      if (err instanceof ConfigError) fail(`error: ${err.message}`);
+      throw err;
+    }
+  });
 
 program
   .command("scan")
@@ -236,13 +253,13 @@ program
 
 program
   .command("start")
-  .description("start the HTTP API server")
+  .description("start the HTTP API server (reads .env from the working directory)")
   .action(() => {
     const database = createDatabase();
     const engine = new Engine(database);
     const app = createApp({ engine, database });
 
-    const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
+    const server = serve({ fetch: app.fetch, port: getConfig().PORT }, (info) => {
       console.log(`toolsentry API listening on http://localhost:${info.port} (db: ${database.path})`);
     });
 
@@ -300,6 +317,7 @@ program
   });
 
 program.parseAsync(process.argv).catch((err: unknown) => {
-  console.error(err);
+  if (err instanceof ConfigError) console.error(`toolsentry: error: ${err.message}`);
+  else console.error(err);
   process.exitCode = EXIT_ERROR;
 });

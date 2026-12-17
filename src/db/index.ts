@@ -15,7 +15,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import * as sqlite from "node:sqlite";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
-import { config } from "../config.js";
+import { getConfig } from "../config.js";
 
 // `Database` does not exist in @types/node yet; fall back to `DatabaseSync`
 // (the only class the current type declarations know about) at both the
@@ -35,7 +35,7 @@ export interface Database {
  * Opens (creating if necessary) the SQLite database file under `DATA_DIR`
  * and returns a Drizzle-wrapped handle with the schema initialized.
  */
-export function createDatabase(dataDir: string = config.DATA_DIR): Database {
+export function createDatabase(dataDir: string = getConfig().DATA_DIR): Database {
   mkdirSync(dataDir, { recursive: true });
   const path = join(dataDir, "app.db");
   const created = !existsSync(path);
