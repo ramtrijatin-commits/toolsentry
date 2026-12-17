@@ -9,7 +9,9 @@ changes; they are called out under **Changed** or **Removed**.
 
 Nothing yet.
 
-## [0.1.0] - 2026-12-13
+## [0.1.0] - Unreleased
+
+<!-- Replace "Unreleased" with the publish date (YYYY-MM-DD) on the day 0.1.0 is published; see docs/RELEASING.md. -->
 
 First public release. Nothing was published before this version, so every entry below is new
 relative to npm.
