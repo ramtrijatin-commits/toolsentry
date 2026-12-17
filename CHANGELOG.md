@@ -7,17 +7,12 @@ changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
-### Added
-- `scan --exclude <glob>` (repeatable) and `exclude` in `POST /v1/scan`, with a linear-time glob
-  matcher; excluded directories are pruned without being read (TS-01, #3).
-- CI checks that `src/` never imports `ee/`, and a smoke test of the built CLI (#1).
-- Security policy, contributing guide, CLA, code of conduct, issue templates, Dependabot, and a
-  release workflow publishing to npm with provenance and a CycloneDX SBOM.
+Nothing yet.
 
-### Changed
-- Project renamed from `agentward` to `toolsentry`.
+## [0.1.0] - 2026-12-13
 
-## [0.1.0]
+First public release. Nothing was published before this version, so every entry below is new
+relative to npm.
 
 ### Added
 - Discovery of MCP servers and tools in Cursor, Claude Desktop, VS Code, Cline, Windsurf and
@@ -26,6 +21,35 @@ changes; they are called out under **Changed** or **Removed**.
   hardcoded secrets, unrestricted execution, broad filesystem access, unpinned packages,
   missing schemas), a 0–100 score and A–F grade, SARIF 2.1.0 output.
 - CLI (`scan`, `history`, `start`, `doctor`), HTTP API, and local scan history in SQLite.
+- `scan --exclude <glob>` (repeatable) and `exclude` in `POST /v1/scan`, with a linear-time glob
+  matcher; excluded directories are pruned without being read (TS-01, #3).
+- Policy file `toolsentry.config.json` (or `--config <path>`): `exclude`, `failOn` and per-rule
+  `enabled` / `severity`, validated strictly; CLI flags take precedence, and the HTTP API never
+  loads a policy file (TS-02, #9).
+- An "Exit codes" section in `toolsentry --help` and `toolsentry scan --help` (TS-43).
+- `POST /v1/scan` accepts `config` as raw JSON/JSONC text as well as an object (TS-42).
+- Project groundwork: CI checks that `src/` never imports `ee/` and a smoke test of the built
+  CLI (#1); security policy, contributing guide, CLA, code of conduct, issue templates,
+  Dependabot, and a release workflow publishing to npm with provenance and a CycloneDX SBOM (#6).
+
+### Changed
+- Project renamed from `agentward` to `toolsentry`.
+- Scan history (`app.db`) is stored in a per-user directory (`$XDG_DATA_HOME/toolsentry`,
+  `~/.local/share/toolsentry`, or `%LOCALAPPDATA%\toolsentry`) instead of `./data`, so `scan`
+  never writes into the scanned project. `DATA_DIR` still overrides it, and the Docker image
+  keeps `/data` (TS-44).
+
+### Fixed
+- **Unreadable configs fail closed.** A syntax error, empty file or empty stdin in a config the
+  user pointed at made `scan` print "Nothing to assess" and exit `0`, even with `--fail-on`. It
+  now exits `2` and names the file, line, column and a next step. `--json` and `--sarif`
+  carry the errors, and the HTTP API answers `422`. JSON error messages no longer quote file
+  content, which could contain secrets (TS-42).
+- **Exit codes match the documentation.** Unknown commands and options, missing arguments and
+  failed `doctor` checks exited `1`, the code for "findings found". They now exit `2`, keeping
+  Commander's "Did you mean …?" hint. Exit `1` only means findings at or above `--fail-on` (TS-43).
+- A ReDoS guard test for `--exclude` measured wall-clock time and failed intermittently under
+  load. It now counts the matcher's steps against a fixed budget.
 
 [Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/commits/main
 [0.1.0]: https://github.com/ramtrijatin-commits/toolsentry/commits/main

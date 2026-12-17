@@ -66,7 +66,7 @@ the 2026 static attack surface.
   - Severity downgrade of a Critical rule prints a warning in human output.
 
 ### TS-42 · Fail closed on configs that can't be read
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#11)
 - **Rationale:** found in a first-run test of the 0.1.0 package: an `mcp.json` with a syntax error
   prints "Invalid JSON … Nothing to assess" and **exits 0, even with `--fail-on low`**. A security
   gate must not pass a file it could not read; one typo turns CI green.
@@ -88,7 +88,7 @@ the 2026 static attack surface.
     still printed and saved); the exit code is 2.
 
 ### TS-43 · Exit codes match the docs (usage errors exit 2)
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#13)
 - **Rationale:** the README says `0` ok · `1` findings at or above `--fail-on` · `2` usage or
   runtime error, but Commander exits **1** on an unknown option or command (`--recursiv`,
   `scna`), and `doctor` exits 1 on failure. In CI a typo in the command looks exactly like a
@@ -102,7 +102,7 @@ the 2026 static attack surface.
   below and at the threshold. Each asserts its exit code, and that no usage error exits 1.
 
 ### TS-44 · Keep scan history out of the user's repository
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#12)
 - **Rationale:** `DATA_DIR` defaults to `./data`, so `npx toolsentry scan` run inside a project
   creates `data/app.db` there, which can end up committed (it holds scan targets and findings).
 - **Scope:** default `DATA_DIR` becomes a per-user directory: `$XDG_DATA_HOME/toolsentry`, else

@@ -63,13 +63,22 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
   );
   for (const source of inventory.sources) out.push(dim(`  ↳ ${displayPath(source)}`));
   for (const error of inventory.errors) {
-    out.push(paint("yellow", `  ! ${displayPath(error.source)}: ${error.message}`));
+    const where = error.line !== undefined ? `${displayPath(error.source)}:${error.line}:${error.column ?? 1}` : displayPath(error.source);
+    out.push(
+      error.kind === "error"
+        ? paint(["bold", "red"], `  ✘ ${where}: ${error.message}`)
+        : paint("yellow", `  ! ${where}: ${error.message}`),
+    );
   }
+  const unreadable = inventory.errors.filter((e) => e.kind === "error").length;
   out.push("");
 
   if (inventory.serverCount === 0) {
     out.push(
-      inventory.sources.length > 0
+      unreadable > 0
+        ? paint(["bold", "red"], `Could not read ${plural(unreadable, "config file")}.`) +
+            dim(" Nothing was assessed, so no score was recorded.")
+        : inventory.sources.length > 0
         ? paint("yellow", `No MCP servers configured in ${plural(inventory.sources.length, "config file")}.`) +
             dim(" Nothing to assess, so no score was recorded.")
         : paint("yellow", "No MCP configs or tools found.") +

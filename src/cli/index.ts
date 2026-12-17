@@ -8,15 +8,17 @@
  *   toolsentry doctor        verify config, SQLite write access, and the engine
  *
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
+ * (including unknown commands/options, unreadable configs and doctor failures)
  */
 import "dotenv/config";
 import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
 import { config, loadConfig } from "../config.js";
-import { DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
+import { blockingErrors, DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import { CONFIG_FILENAME, loadPolicyConfig, policyWarnings, resolvePolicy, type LoadedPolicyConfig } from "../core/policy-config.js";
 import { severitySchema } from "../core/rules.js";
@@ -58,6 +60,35 @@ function shellQuote(path: string): string {
   return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
+/** stderr text for configs that could not be read: what, where, and what to do next. */
+function unreadableMessage(errors: ReturnType<typeof blockingErrors>, path: string): string {
+  const lines = [`toolsentry: error: could not read ${errors.length === 1 ? "1 config file" : `${errors.length} config files`}, so the scan is incomplete:`];
+  for (const e of errors) {
+    const where = e.source === "stdin" ? "stdin" : relativeToCwd(e.source);
+    lines.push(`  ${where}${e.line !== undefined ? `:${e.line}:${e.column ?? 1}` : ""}: ${e.message}`);
+  }
+  if (path !== "-" && isDirectory(path)) {
+    const root = resolve(path);
+    const patterns = errors
+      .map((e) => relative(root, e.source))
+      .filter((rel) => rel !== "" && !rel.startsWith("..") && !isAbsolute(rel))
+      .map((rel) => `--exclude ${shellQuote(rel.split(sep).join("/"))}`);
+    lines.push(
+      patterns.length > 0
+        ? `Fix the file${errors.length === 1 ? "" : "s"}, or skip ${errors.length === 1 ? "it" : "them"} with ${patterns.join(" ")}`
+        : "Fix the files and run the scan again.",
+    );
+  } else {
+    lines.push(path === "-" ? "Fix the input and run the scan again." : "Fix the file and run the scan again.");
+  }
+  return lines.join("\n");
+}
+
+function relativeToCwd(file: string): string {
+  const rel = relative(process.cwd(), file);
+  return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? file : rel;
+}
+
 function fail(message: string): never {
   console.error(`toolsentry: ${message}`);
   process.exit(EXIT_ERROR);
@@ -81,12 +112,25 @@ function tryOpenDatabase(quiet: boolean): Database | undefined {
   }
 }
 
+const EXIT_CODES_HELP = `
+Exit codes:
+  0  no findings at or above --fail-on (or no --fail-on given)
+  1  findings at or above --fail-on
+  2  usage error, unreadable config or policy file, or a failed \`doctor\` check`;
+
 const program = new Command();
 
 program
   .name("toolsentry")
   .description("Open-source security scanner for MCP servers and AI agent configs")
-  .version(VERSION);
+  .version(VERSION)
+  // Commander exits 1 on usage errors, which in CI is indistinguishable from
+  // "findings found". Keep its messages (including "Did you mean …?") but map
+  // every non-zero exit to 2; --help and --version stay 0. Set before the
+  // subcommands are added, so they inherit it.
+  .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : EXIT_ERROR))
+  .showSuggestionAfterError(true)
+  .addHelpText("after", EXIT_CODES_HELP);
 
 program
   .command("scan")
@@ -104,6 +148,7 @@ program
   )
   .option("--config <path>", `policy file to use instead of ${CONFIG_FILENAME} in the scanned directory`)
   .option("--no-save", "don't record this scan in local history")
+  .addHelpText("after", EXIT_CODES_HELP)
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);
     const machineOutput = Boolean(options.json || options.sarif);
@@ -145,12 +190,15 @@ program
     }
 
     if (options.sarif) {
-      console.log(JSON.stringify(toSarif(result.findings, { version: VERSION }), null, 2));
+      console.log(JSON.stringify(toSarif(result.findings, { version: VERSION, errors: result.inventory.errors }), null, 2));
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
       if (loaded) console.log(`\nPolicy: ${loaded.path}`);
       console.log(renderScan(result));
+      if (result.id !== undefined && database?.created) {
+        console.log(`Scan history is kept in ${database.path} (set DATA_DIR to move it, or pass --no-save).\n`);
+      }
       if (result.inventory.sources.length === 0 && !options.recursive && path !== "-" && isDirectory(path)) {
         console.log(`Tip: subdirectories aren't searched by default. Try: toolsentry scan ${shellQuote(path)} --recursive\n`);
       }
@@ -159,6 +207,14 @@ program
     if (policy.failOn && exceedsThreshold(result.findings, policy.failOn)) {
       if (!machineOutput) console.error(`toolsentry: failing — findings at or above "${policy.failOn}"`);
       process.exitCode = 1;
+    }
+
+    // Fail closed: a config we were pointed at but could not read means the
+    // scan is incomplete, so it must never pass CI. Takes precedence over exit 1.
+    const unreadable = blockingErrors(result.inventory.errors);
+    if (unreadable.length > 0) {
+      console.error(unreadableMessage(unreadable, path));
+      process.exitCode = EXIT_ERROR;
     }
   });
 
@@ -218,7 +274,7 @@ program
     try {
       database = createDatabase();
       database.db.run("SELECT 1");
-      checks.push({ name: "sqlite", ok: true, detail: database.path });
+      checks.push({ name: "sqlite", ok: true, detail: `scan history: ${database.path}` });
     } catch (err) {
       checks.push({ name: "sqlite", ok: false, detail: (err as Error).message });
     }
@@ -240,7 +296,7 @@ program
       const detail = check.detail ? ` (${check.detail})` : "";
       console.log(`${icon} ${check.name}${detail}`);
     }
-    if (!checks.every((check) => check.ok)) process.exitCode = 1;
+    if (!checks.every((check) => check.ok)) process.exitCode = EXIT_ERROR;
   });
 
 program.parseAsync(process.argv).catch((err: unknown) => {

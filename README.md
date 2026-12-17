@@ -159,8 +159,35 @@ toolsentry start                      Start the HTTP API
 toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
-Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error
-(including an invalid policy file).
+Exit codes (also shown in `toolsentry --help`):
+
+| Code | Meaning |
+|---|---|
+| `0` | No findings at or above `--fail-on` (or no `--fail-on` given); `--help`, `--version`, a passing `doctor` |
+| `1` | Findings at or above `--fail-on`. Nothing else exits 1, so CI can tell a security failure from a typo |
+| `2` | Usage error (unknown command or option, missing or invalid value, too many arguments), path not found, invalid policy file, a config that can't be read, or a failed `doctor` check |
+
+Usage errors keep Commander's hint, e.g. `error: unknown option '--recursiv' (Did you mean --recursive?)`.
+
+**Unreadable configs fail closed.** If a config you pointed toolsentry at can't be read or
+parsed (a well-known file such as `mcp.json` or `.vscode/mcp.json`, a file passed as the path,
+or stdin), the scan is incomplete and exits `2`, even without `--fail-on`, and even when other
+configs had findings (those are still printed and saved). The error names the file, line and
+column, and suggests the next step:
+
+```
+toolsentry: error: could not read 1 config file, so the scan is incomplete:
+  mcp.json:4:1: Invalid JSON: unexpected end of input (expected a property name in double quotes)
+Fix the file, or skip it with --exclude mcp.json
+```
+
+Empty files and empty stdin count as unreadable. JSONC (comments, trailing commas) and a UTF-8
+BOM are accepted. Error messages never quote file content, since configs often hold secrets.
+Files picked up only because `--recursive` matched their name (`*mcp*.json`, `*tools*.json`)
+produce a warning instead, as does a known config whose top level isn't a JSON object.
+`--json` includes errors in `inventory.errors` (`kind: "error" | "warning"`, with `line` and
+`column`); `--sarif` reports them as `invocations[0].toolExecutionNotifications` with
+`executionSuccessful: false`.
 
 **`--exclude` globs** support `*` and `?` (within one path segment) and `**` (any number of
 directories); braces and character classes are not supported. Wildcards also match dot-files.
@@ -225,16 +252,35 @@ curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' -d '{"pa
 curl 'localhost:8080/v1/scans?limit=10'
 ```
 
+`config` may also be a string holding the raw file contents (JSON or JSONC). If a config can't
+be parsed (that string, or a config file under `path`), the API answers `422` with
+`{ "error", "errors": [...], "result" }`, so the incomplete scan isn't mistaken for a pass.
+
 Path scans are confined to `SCAN_ROOT` (default: the server's working directory). Paths that escape it, including through symlinks, get `403`. A `toolsentry.config.json` under `SCAN_ROOT` is not applied to API scans.
 
 ## Configuration
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATA_DIR` | `./data` | Where `app.db` (scan history) lives. Auto-created. |
+| `DATA_DIR` | per-user, see below | Where `app.db` (scan history) lives. Auto-created. |
 | `PORT` | `8080` | HTTP API port |
 | `SCAN_ROOT` | server cwd | Directory that `POST /v1/scan {"path"}` may read |
 | `LOG_LEVEL` | `info` | `debug` · `info` · `warn` · `error` |
+
+### Where scan history is stored
+
+`toolsentry scan` records each scan (target path, score, findings) in a local SQLite file,
+`app.db`. It is kept **outside your project**, so scanning a repository never adds files to it:
+
+| Platform | Default location |
+|---|---|
+| Linux, macOS | `$XDG_DATA_HOME/toolsentry` if set, else `~/.local/share/toolsentry` |
+| Windows | `%LOCALAPPDATA%\toolsentry` |
+
+The first scan that creates the file prints its path, and `toolsentry doctor` shows it.
+Set `DATA_DIR` to put it elsewhere (the Docker image uses `/data`), or pass `--no-save` to skip
+recording a scan. Earlier development builds used `./data` in the working directory; history
+there is not moved automatically. Read it with `DATA_DIR=./data toolsentry history`.
 
 ## Programmatic use
 

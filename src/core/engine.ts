@@ -11,6 +11,7 @@ import { findings as findingsTable, scans, type ScanRow } from "../db/schema.js"
 import {
   discover,
   discoverFromJson,
+  discoverFromText,
   excludePatternSchema,
   MAX_EXCLUDE_PATTERNS,
   type DiscoveredInventory,
@@ -103,7 +104,10 @@ export class Engine {
             ...(parsed.maxDepth !== undefined ? { maxDepth: parsed.maxDepth } : {}),
             ...(parsed.exclude !== undefined ? { exclude: parsed.exclude } : {}),
           })
-        : discoverFromJson(parsed.config, parsed.name ?? "inline");
+        : typeof parsed.config === "string"
+          ? // Raw file contents (JSON / JSONC): a syntax error is a blocking error.
+            discoverFromText(parsed.config, parsed.name ?? "inline")
+          : discoverFromJson(parsed.config, parsed.name ?? "inline");
     return this.evaluate(inventory, options);
   }
 

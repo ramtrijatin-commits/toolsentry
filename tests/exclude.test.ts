@@ -119,14 +119,36 @@ describe("exclude pattern validation", () => {
     expect(ex("a/b", "a/bc")).toBe(false);
   });
 
-  it("stays fast on adversarial patterns (ReDoS guard)", () => {
+  // ReDoS guard. Counts the matcher's inner-loop steps instead of timing it:
+  // wall-clock limits flake under CPU load (the suite spawns many CLI processes
+  // in parallel), while the step count is identical on every machine and run.
+  describe("stays bounded on adversarial patterns (ReDoS guard)", () => {
     const stars = excludePatternSchema.parse(`${"*a".repeat(60)}b`); // 60 wildcards in one segment
     const globstars = excludePatternSchema.parse(`${"**/".repeat(60)}x/**/y`); // 62 globstar segments
-    const excluded = createExcluder("/r", [stars, `**/${stars}/**`, globstars]);
-    const path = `/r/${Array(40).fill("a".repeat(200)).join("/")}`; // 8 KB, every segment almost matches
-    const start = performance.now();
-    expect(excluded(path)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(50);
+    /** Steps to match a path of `depth` segments of `length` × "a": every segment almost matches. */
+    const BUDGET = 400_000;
+    const steps = (depth: number, length: number) => {
+      // The budget makes a backtracking regression throw within BUDGET steps
+      // (milliseconds) instead of hanging the suite.
+      const stats = { steps: 0, budget: 4 * BUDGET };
+      const excluded = createExcluder("/r", [stars, `**/${stars}/**`, globstars], stats);
+      expect(excluded(`/r/${Array(depth).fill("a".repeat(length)).join("/")}`)).toBe(false);
+      return stats.steps;
+    };
+
+    it("does a fixed, small amount of work on an 8 KB worst-case path", () => {
+      // 336,062 steps today (≈5 ms on a laptop). The budget is far below what
+      // the previous 50 ms wall-clock limit allowed (≈3.4 M steps at that rate),
+      // and any backtracking blow-up (2^60 for these patterns) would exceed it.
+      const n = steps(40, 200);
+      expect(n).toBeGreaterThan(0); // the counter is wired to the real matcher
+      expect(n).toBeLessThanOrEqual(BUDGET);
+    });
+
+    it("scales linearly with segment length and quadratically with depth, never exponentially", () => {
+      expect(steps(40, 400) / steps(40, 200)).toBeLessThan(2.1);
+      expect(steps(80, 200) / steps(40, 200)).toBeLessThan(4.1);
+    });
   });
 
   it("collapses repeated ** segments", () => {
