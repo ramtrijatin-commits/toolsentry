@@ -13,6 +13,9 @@ stored npm token), and creates a GitHub release with a **CycloneDX SBOM** attach
    npm run build && npm test
    npm publish --access public
    ```
+   On the day of this first publish, and before running `npm publish`, merge a PR that replaces
+   `Unreleased` in the `## [0.1.0]` heading of `CHANGELOG.md` with that day's date (YYYY-MM-DD).
+   The heading is undated until then, because the date must be the actual publish date.
 2. **Configure the trusted publisher** on npmjs.com: package `toolsentry` → *Settings* →
    *Trusted publishing* → GitHub Actions, repository `ramtrijatin-commits/toolsentry`,
    workflow `release.yml`, environment `release`. Then, in the same settings, require
