@@ -159,8 +159,15 @@ toolsentry start                      Start the HTTP API
 toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
-Exit codes: `0` ok · `1` findings at or above `--fail-on` · `2` usage or runtime error
-(including an invalid policy file, or a config that can't be read).
+Exit codes (also shown in `toolsentry --help`):
+
+| Code | Meaning |
+|---|---|
+| `0` | No findings at or above `--fail-on` (or no `--fail-on` given); `--help`, `--version`, a passing `doctor` |
+| `1` | Findings at or above `--fail-on`. Nothing else exits 1, so CI can tell a security failure from a typo |
+| `2` | Usage error (unknown command or option, missing or invalid value, too many arguments), path not found, invalid policy file, a config that can't be read, or a failed `doctor` check |
+
+Usage errors keep Commander's hint, e.g. `error: unknown option '--recursiv' (Did you mean --recursive?)`.
 
 **Unreadable configs fail closed.** If a config you pointed toolsentry at can't be read or
 parsed (a well-known file such as `mcp.json` or `.vscode/mcp.json`, a file passed as the path,

@@ -88,7 +88,7 @@ the 2026 static attack surface.
     still printed and saved); the exit code is 2.
 
 ### TS-43 · Exit codes match the docs (usage errors exit 2)
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#13)
 - **Rationale:** the README says `0` ok · `1` findings at or above `--fail-on` · `2` usage or
   runtime error, but Commander exits **1** on an unknown option or command (`--recursiv`,
   `scna`), and `doctor` exits 1 on failure. In CI a typo in the command looks exactly like a
