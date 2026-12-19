@@ -1,8 +1,10 @@
 /**
  * The Node engines floor in package.json is real: CI runs the full suite on
  * every floor version, and the Node running this suite satisfies `engines`.
- * Below the floors, `node:sqlite` lacks StatementSync.setReturnArrays (used by
- * drizzle) or prints an ExperimentalWarning on stderr on every run.
+ * Below the floor, `node:sqlite` prints "ExperimentalWarning: SQLite is an
+ * experimental feature" whenever scan history is used (every Node 22 release,
+ * and 24 before 24.15.0), or lacks StatementSync.setReturnArrays, which drizzle
+ * needs (before 22.16.0 / 24.0.0).
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -50,7 +52,7 @@ describe("Node engines", () => {
     expect(satisfies(process.versions.node, pkg.engines.node)).toBe(true);
   });
 
-  it("CI tests every pinned floor of the 22 and 24 lines", () => {
+  it("CI tests every pinned floor below 26", () => {
     const matrix = /node-version:\s*\[([^\]]+)\]/.exec(ci)?.[1]?.split(",").map((s) => s.trim()) ?? [];
     const pinned = floors.filter((f) => !f.startsWith("26."));
     expect(pinned.length).toBeGreaterThan(0);
@@ -58,14 +60,14 @@ describe("Node engines", () => {
   });
 
   it("the range parser behaves (floors, majors, below-floor)", () => {
-    const range = "^22.23.0 || ^24.11.1 || >=26.0.0";
-    expect(satisfies("22.23.0", range)).toBe(true);
-    expect(satisfies("22.22.0", range)).toBe(false);
-    expect(satisfies("23.11.0", range)).toBe(false);
-    expect(satisfies("24.11.0", range)).toBe(false);
-    expect(satisfies("24.11.1", range)).toBe(true);
+    const range = "^24.15.0 || >=26.0.0";
+    expect(satisfies("22.24.0", range)).toBe(false);
+    expect(satisfies("24.14.0", range)).toBe(false);
+    expect(satisfies("24.15.0", range)).toBe(true);
+    expect(satisfies("24.24.0", range)).toBe(true);
     expect(satisfies("25.9.0", range)).toBe(false);
     expect(satisfies("26.0.0", range)).toBe(true);
+    expect(satisfies("27.1.0", range)).toBe(true);
   });
 });
 

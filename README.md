@@ -46,8 +46,9 @@ cat tools-list.json | npx toolsentry scan -
 npx toolsentry scan --fail-on high
 ```
 
-Requires **Node.js 22.23+, 24.11.1+ or 26+**. Scan history uses the built-in `node:sqlite`, which
-older releases lack, or flag as experimental with a warning on every run.
+Requires **Node.js 24.15+ or 26+**. Scan history uses the built-in `node:sqlite`. Node 22 and
+earlier 24 releases print an "SQLite is an experimental feature" warning on every run (Node 22
+works otherwise, but isn't supported).
 
 From source:
 

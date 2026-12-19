@@ -15,8 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PROBE (temporary): which releases are free of the SQLite ExperimentalWarning.
-        node-version: [22.16.0, 22.x, 24.0.0, 24.14.0, 24.15.0, 24.15.1, 24.16.0, 24.x, 26.0.0, 26.x]
+        # The engines floor (package.json), the latest 24, and current. Older
+        # releases print "ExperimentalWarning: SQLite is an experimental feature"
+        # whenever scan history is used (every Node 22, and 24 before 24.15.0);
+        # the smoke test below and tests/engines.test.ts fail on that warning.
+        node-version: [24.15.0, 24.x, 26.x]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
