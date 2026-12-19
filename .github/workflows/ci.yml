@@ -13,8 +13,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [26.x]
+        # PROBE (temporary): find the lowest Node that passes. Final matrix replaces this.
+        node-version: [22.12.0, 22.16.0, 22.x, 24.0.0, 24.x, 26.x]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,8 +43,26 @@ jobs:
       # the hardened config must scan clean, the vulnerable one must fail the gate.
       - name: Built CLI smoke test
         run: |
-          node dist/cli/index.js scan tests/fixtures/hardened --fail-on low --no-save
-          if node dist/cli/index.js scan tests/fixtures/vulnerable --fail-on high --no-save; then
-            echo "::error::expected the vulnerable fixture to fail --fail-on high"
-            exit 1
-          fi
+          node --version
+          cli="$PWD/dist/cli/index.js"
+          # expect <code> <cmd...>: run the command and require that exit code.
+          expect() {
+            want=$1; shift
+            set +e; "$@"; got=$?; set -e
+            echo "exit $got (want $want): $*"
+            if [ "$got" -ne "$want" ]; then echo "::error::expected exit $want, got $got: $*"; exit 1; fi
+          }
+          expect 0 node "$cli" scan tests/fixtures/hardened --fail-on low --no-save
+          expect 1 node "$cli" scan tests/fixtures/vulnerable --fail-on high --no-save
+          expect 2 node "$cli" scan --no-such-flag
+          # Saved history must work on this Node version, outside the scanned folder.
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          empty="$RUNNER_TEMP/empty" && mkdir -p "$empty"
+          (cd "$empty" && expect 0 node "$cli" scan .)
+          if [ -n "$(ls -A "$empty")" ]; then echo "::error::scan wrote into the scanned folder"; ls -la "$empty"; exit 1; fi
+          test -f "$HOME/.local/share/toolsentry/app.db" || { echo "::error::scan history was not saved"; exit 1; }
+          expect 0 node "$cli" history --json
+          broken="$RUNNER_TEMP/broken" && mkdir -p "$broken"
+          printf '{ "mcpServers": { "x": { "command": "npx", }\n' > "$broken/mcp.json"
+          (cd "$broken" && expect 2 node "$cli" scan .)
+          expect 0 node "$cli" doctor
