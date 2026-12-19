@@ -1,6 +1,7 @@
 /**
  * Deterministic security rules for MCP servers and tool definitions,
- * mapped to the OWASP Top 10 for LLM Applications (2025) and CWE.
+ * mapped to the OWASP MCP Top 10, the OWASP Top 10 for Agentic Applications
+ * (2026), the OWASP Top 10 for LLM Applications (2025) and CWE.
  *
  * Every rule is a pure function of one `DiscoveredServer`: no network, no
  * randomness, so the same input always yields the same findings. Secret
@@ -9,6 +10,7 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
+import type { OwaspMapping } from "./owasp.js";
 
 export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
 export type Severity = z.infer<typeof severitySchema>;
@@ -40,7 +42,8 @@ export interface Rule {
   readonly title: string;
   readonly description: string;
   readonly remediation: string;
-  readonly owasp: readonly string[];
+  /** OWASP MCP Top 10 / Agentic (ASI) / LLM Top 10 IDs; see `OWASP_CATALOG`. */
+  readonly owasp: OwaspMapping;
   readonly cwe: string;
   check(server: DiscoveredServer): Draft[];
 }
@@ -131,7 +134,7 @@ const toolPoisoning: Rule = {
     "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64). The model reads these verbatim on every request.",
   remediation:
     "Remove the server or tool until its author explains the text. Pin a reviewed version, and treat tool metadata as untrusted input.",
-  owasp: ["LLM01:2025 Prompt Injection"],
+  owasp: { mcp: ["MCP03:2025", "MCP06:2025"], asi: ["ASI01", "ASI02"], llm: ["LLM01:2025"] },
   cwe: "CWE-1427",
   check(server) {
     return server.tools.flatMap((tool) => {
@@ -188,7 +191,7 @@ const unauthenticatedRemote: Rule = {
     "A remote SSE / Streamable-HTTP MCP endpoint is configured without an Authorization header or OAuth configuration, so anyone who can reach it can call its tools.",
   remediation:
     'Require authentication on the server and send it from the client, e.g. `"headers": { "Authorization": "Bearer ${env:MCP_TOKEN}" }`, or configure OAuth.',
-  owasp: ["LLM06:2025 Excessive Agency", "LLM02:2025 Sensitive Information Disclosure"],
+  owasp: { mcp: ["MCP07:2025"], asi: ["ASI03"], llm: ["LLM06:2025", "LLM02:2025"] },
   cwe: "CWE-306",
   check(server) {
     if (server.transport === "stdio" || !server.url) return [];
@@ -218,7 +221,7 @@ const cleartextTransport: Rule = {
   description:
     "MCP traffic (tool calls, results and any credentials) is sent over unencrypted http:// or ws:// to a non-local host, exposing it to interception and tampering.",
   remediation: "Use https:// (or wss://) with a valid certificate for every non-localhost MCP endpoint.",
-  owasp: ["LLM02:2025 Sensitive Information Disclosure"],
+  owasp: { mcp: ["MCP01:2025", "MCP07:2025"], asi: ["ASI03"], llm: ["LLM02:2025"] },
   cwe: "CWE-319",
   check(server) {
     const candidates = new Set<string>();
@@ -289,7 +292,7 @@ const hardcodedSecrets: Rule = {
     "An API key, token, password or credentialed URL is embedded directly in the MCP config (env, args, headers or URL) instead of referenced from the environment or a secret store. Config files are routinely committed, synced and shared.",
   remediation:
     'Rotate the exposed credential now, then reference it instead of embedding it: `"env": { "API_KEY": "${env:API_KEY}" }` (or `${input:...}` prompts in VS Code).',
-  owasp: ["LLM02:2025 Sensitive Information Disclosure"],
+  owasp: { mcp: ["MCP01:2025"], asi: ["ASI03"], llm: ["LLM02:2025"] },
   cwe: "CWE-798",
   check(server) {
     const drafts: Draft[] = [];
@@ -526,7 +529,7 @@ const shellExecution: Rule = {
     "The server exposes raw shell or code execution to the model with no command or path allowlist. A single injected instruction becomes arbitrary code execution on the host.",
   remediation:
     "Replace generic shell tools with narrow, purpose-built tools; otherwise configure a command allowlist, run the server in a sandbox/container, and require human approval for each call.",
-  owasp: ["LLM06:2025 Excessive Agency", "LLM05:2025 Improper Output Handling"],
+  owasp: { mcp: ["MCP05:2025"], asi: ["ASI05", "ASI02"], llm: ["LLM06:2025", "LLM05:2025"] },
   cwe: "CWE-78",
   check(server) {
     if (serverHasAllowlist(server)) return [];
@@ -594,7 +597,7 @@ const broadFilesystem: Rule = {
     "A filesystem MCP server (or container mount) is rooted at `/`, the home directory or a whole drive, giving the model read/write access to SSH keys, cloud credentials and every other project.",
   remediation:
     "Scope filesystem servers to the project directory only (e.g. `${workspaceFolder}`), and mount it read-only where possible.",
-  owasp: ["LLM06:2025 Excessive Agency", "LLM02:2025 Sensitive Information Disclosure"],
+  owasp: { mcp: ["MCP02:2025"], asi: ["ASI02", "ASI03"], llm: ["LLM06:2025", "LLM02:2025"] },
   cwe: "CWE-732",
   check(server) {
     const broad = new Set<string>();
@@ -627,7 +630,7 @@ const unpinnedPackage: Rule = {
     "The server is fetched and executed from a registry at an unpinned version on every launch (`npx -y pkg`, `uvx pkg`, `docker run image:latest`). A compromised or malicious new release runs automatically with full local privileges (rug pull).",
   remediation:
     "Pin an exact, reviewed version (`npx -y pkg@1.2.3`, `uvx pkg==1.2.3`, `image@sha256:…`) and update it deliberately.",
-  owasp: ["LLM03:2025 Supply Chain"],
+  owasp: { mcp: ["MCP04:2025"], asi: ["ASI04"], llm: ["LLM03:2025"] },
   cwe: "CWE-494",
   check(server) {
     if (server.transport !== "stdio") return [];
@@ -661,7 +664,7 @@ const missingSchema: Rule = {
   description:
     "Tools without a description or a typed input schema force the model to guess how to call them and leave arguments unvalidated.",
   remediation: "Give every tool a clear description and a JSON Schema `inputSchema` with typed, constrained properties.",
-  owasp: ["LLM05:2025 Improper Output Handling"],
+  owasp: { asi: ["ASI02"], llm: ["LLM05:2025"] },
   cwe: "CWE-20",
   check(server) {
     return server.tools.flatMap((tool) => {

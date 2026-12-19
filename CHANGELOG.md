@@ -15,8 +15,17 @@ changes; they are called out under **Changed** or **Removed**.
   `examples/hardened/mcp.json` and `examples/poisoned-tools-list.json` now ship with the package,
   and `toolsentry --help` / `toolsentry scan --help` end with an **Examples** section that prints
   their full install path, so you can see every rule fire without cloning the repository.
+- **OWASP Agentic (ASI01–ASI10) and OWASP MCP Top 10 mapping on every rule (TS-04).** Each rule
+  maps to at least one OWASP Top 10 for Agentic Applications 2026 entry, and where it fits to the
+  OWASP MCP Top 10 (beta) and the LLM Top 10 2025. SARIF rules carry the IDs in `properties.tags`
+  and a `helpUri`; the README rule table has a column per list. The catalogue is exported as
+  `OWASP_CATALOG`.
 
 ### Changed
+- **Library API: `Rule.owasp` is now an object** `{ mcp?: string[]; asi: string[]; llm?: string[] }`
+  holding bare IDs (e.g. `"ASI02"`, `"LLM06:2025"`) instead of an array of `"LLM06:2025 Excessive
+  Agency"` strings, and SARIF rule tags use the bare IDs. Use `owaspLabels(rule.owasp)` for the
+  old ID-plus-title text (TS-04).
 - **Error messages say what went wrong in your terms, and what to do next (TS-45).** Every
   user-input error in `scan`, `history`, `start` and `doctor` is one line and exits `2`:
   - **Flags.** Invalid values name the flag as typed (`--fail-on`, not `failOn`), quote the

@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { relative, sep } from "node:path";
 import type { DiscoveryError } from "./discovery.js";
+import { owaspIds, owaspLabels } from "./owasp.js";
 import { RULES, SEVERITY_RANK, type Finding, type Rule, type Severity } from "./rules.js";
 
 export const SEVERITY_PENALTY: Record<Severity, number> = { critical: 25, high: 15, medium: 8, low: 3 };
@@ -115,6 +116,9 @@ function toUri(source: string, baseDir: string): string {
   return (rel.startsWith("..") ? source : rel).split(sep).join("/");
 }
 
+/** Rule reference shown by SARIF viewers (GitHub code scanning "Show more"). */
+export const RULE_HELP_URI = "https://github.com/ramtrijatin-commits/toolsentry/blob/main/README.md#2-assess";
+
 function sarifRule(rule: Rule) {
   return {
     id: rule.id,
@@ -123,13 +127,14 @@ function sarifRule(rule: Rule) {
     fullDescription: { text: rule.description },
     help: {
       text: `${rule.description}\n\nRemediation: ${rule.remediation}`,
-      markdown: `${rule.description}\n\n**Remediation:** ${rule.remediation}\n\n_Mappings:_ ${[...rule.owasp, rule.cwe].join(", ")}`,
+      markdown: `${rule.description}\n\n**Remediation:** ${rule.remediation}\n\n_Mappings:_ ${[...owaspLabels(rule.owasp), rule.cwe].join(", ")}`,
     },
+    helpUri: RULE_HELP_URI,
     defaultConfiguration: { level: SARIF_LEVEL[rule.severity] },
     properties: {
       "security-severity": SECURITY_SEVERITY[rule.severity],
       precision: "high",
-      tags: ["security", "mcp", rule.cwe, ...rule.owasp],
+      tags: ["security", "mcp", rule.cwe, ...owaspIds(rule.owasp)],
     },
   };
 }

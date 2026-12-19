@@ -144,7 +144,7 @@ the 2026 static attack surface.
   message, and no `node:events` stack in output.
 
 ### TS-47 · Try-it-now examples for npm users
-- **Priority:** P2 · **Status:** in-progress (#30) · **Depends on:** TS-43
+- **Priority:** P2 · **Status:** done (#30) · **Depends on:** TS-43
 - **Rationale:** the vulnerable and hardened samples exist only in the git repo, so someone who
   installs from npm can't see the rules fire without cloning; `--help` has no examples.
 - **Scope:** ship `examples/vulnerable/mcp.json`, `examples/hardened/mcp.json` and
@@ -185,7 +185,7 @@ the 2026 static attack surface.
   expiry tested with an injected clock; a suppression matching nothing is reported as unused (Low).
 
 ### TS-04 · OWASP mapping on every rule (MCP Top 10, Agentic ASI01–ASI10, LLM Top 10)
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#35)
 - **Rationale:** reviewers and buyers now speak OWASP Agentic/MCP; also the data source for v1.0 compliance packs.
 - **Scope:** `owasp: { mcp?: string[]; asi: string[]; llm?: string[] }` on `Rule`; SARIF
   `properties.tags` + `helpUri` per rule; README rule table column. OWASP MCP Top 10 is beta — IDs
