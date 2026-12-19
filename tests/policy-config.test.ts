@@ -86,16 +86,17 @@ describe("resolvePolicy precedence (CLI > file > defaults)", () => {
   const file = parsePolicyConfig({ exclude: ["a/**"], failOn: "medium", rules: { "MCP-07": { severity: "low" } } });
 
   it("defaults when neither is set", () => {
-    expect(resolvePolicy(undefined, {})).toEqual({ rules: {} });
+    expect(resolvePolicy(undefined, {})).toEqual({ rules: {}, suppressions: [] });
   });
   it("file values apply when no CLI flag is given", () => {
-    expect(resolvePolicy(file, {})).toEqual({ exclude: ["a/**"], failOn: "medium", rules: file.rules });
+    expect(resolvePolicy(file, {})).toEqual({ exclude: ["a/**"], failOn: "medium", rules: file.rules, suppressions: [] });
   });
   it("CLI flags override the file; --exclude replaces the file list", () => {
     expect(resolvePolicy(file, { exclude: ["b"], failOn: "critical" })).toEqual({
       exclude: ["b"],
       failOn: "critical",
       rules: file.rules,
+      suppressions: [],
     });
   });
 });

@@ -144,7 +144,7 @@ the 2026 static attack surface.
   message, and no `node:events` stack in output.
 
 ### TS-47 · Try-it-now examples for npm users
-- **Priority:** P2 · **Status:** in-progress (#30) · **Depends on:** TS-43
+- **Priority:** P2 · **Status:** done (#30) · **Depends on:** TS-43
 - **Rationale:** the vulnerable and hardened samples exist only in the git repo, so someone who
   installs from npm can't see the rules fire without cloning; `--help` has no examples.
 - **Scope:** ship `examples/vulnerable/mcp.json`, `examples/hardened/mcp.json` and
@@ -173,7 +173,7 @@ the 2026 static attack surface.
   pass on a loaded machine.
 
 ### TS-03 · Suppressions with justification and expiry
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-02
+- **Priority:** P0 · **Status:** in-progress (#34) · **Depends on:** TS-02
 - **Rationale:** noisy scanners get removed from CI; suppressions must be auditable, not silent.
 - **Scope:** `suppressions[]` in the config: `{ rule, path?, server?, tool?, reason (required, ≥10 chars), until? (ISO date) }`.
   Suppressed findings excluded from score and `--fail-on`, kept in JSON (`suppressed: true`) and in

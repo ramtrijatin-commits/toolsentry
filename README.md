@@ -91,7 +91,7 @@ Point `toolsentry` at a directory and it checks every well-known location:
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Eight deterministic rules. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Eight deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | Mapping |
 |---|---|---|---|
@@ -103,6 +103,7 @@ Eight deterministic rules. No LLM calls, no network, no telemetry, so the same i
 | **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | LLM06, CWE-732 |
 | **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | LLM03, CWE-494 |
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | LLM05, CWE-20 |
+| **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | CWE-710 |
 
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
@@ -241,6 +242,7 @@ the file given with `--config <path>`:
 | `failOn` | `critical` \| `high` \| `medium` \| `low` | Same as `--fail-on` |
 | `rules.<ID>.enabled` | boolean | `false` skips the rule entirely |
 | `rules.<ID>.severity` | severity | Re-labels the rule's findings (score, `--fail-on`, JSON and SARIF level) |
+| `suppressions` | object[] (max 200) | Accepted findings with a justification; see [Suppressions](#suppressions) |
 | `$schema` | string | Ignored (editor hint) |
 
 - **Precedence:** CLI flags > config file > built-in defaults. A CLI `--exclude` *replaces* the
@@ -258,6 +260,39 @@ the file given with `--config <path>`:
 - Stdin scans (`scan -`) use only `--config`; nothing is auto-loaded.
 - The **HTTP API never loads a policy file** and accepts no config path, so `POST /v1/scan` gains no
   new file-read surface.
+
+#### Suppressions
+
+Accept a specific finding without disabling its rule, with a written reason and an optional expiry:
+
+```json
+{
+  "suppressions": [
+    { "rule": "MCP-07", "server": "local", "path": "mcp.json",
+      "reason": "internal mirror pins the version at install time", "until": "2027-03-31" }
+  ]
+}
+```
+
+| Key | Required | Matches |
+|---|---|---|
+| `rule` | yes | A rule ID (`MCP-01` … `MCP-08`) |
+| `reason` | yes | Why the finding is accepted: 10–500 characters, no control characters |
+| `server` | no | Server name, exactly (case-sensitive) |
+| `tool` | no | Tool name, exactly |
+| `path` | no | Glob for the config file, relative to the scanned directory (same syntax as `exclude`); a directory matches everything under it |
+| `until` | no | Last day it applies, `YYYY-MM-DD` (UTC, inclusive) |
+
+A finding is suppressed when every given key matches. Suppressed findings **don't count** toward the
+score, the severity counts or `--fail-on`, and aren't stored in scan history, but they stay
+visible: human output lists them under **Suppressed**, `--json` keeps them with
+`"suppressed": true` and the `suppression` reason, and `--sarif` emits them with
+`"suppressions": [{ "kind": "external", "justification": "<reason>" }]`.
+
+Suppressions stay auditable: after `until`, an entry stops applying and is reported as a Low
+**POLICY-01** "Expired suppression" finding; an entry that matches no finding is reported as
+"Unused suppression". (Neither is reported when the scan finds no servers.) Suppressing a
+**Critical** rule prints a warning in human output, so review changes to `suppressions` like code.
 
 ## HTTP API
 

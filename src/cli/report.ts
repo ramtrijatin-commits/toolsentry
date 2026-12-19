@@ -88,18 +88,20 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
     return out.join("\n");
   }
 
-  if (result.findings.length === 0) {
+  const findings = result.findings.filter((f) => !f.suppressed);
+  const suppressed = result.findings.filter((f) => f.suppressed);
+  if (findings.length === 0) {
     out.push(paint(["bold", "green"], "✔ No findings."));
   } else {
     const sevW = 10;
-    const ruleW = 8;
-    const serverW = Math.min(18, Math.max(6, ...result.findings.map((f) => f.serverName.length)));
+    const ruleW = Math.max(8, ...findings.map((f) => f.ruleId.length));
+    const serverW = Math.min(18, Math.max(6, ...findings.map((f) => f.serverName.length)));
     const titleW = Math.max(20, width - sevW - ruleW - serverW - 10);
 
     out.push(
       dim(` ${" SEVERITY".padEnd(sevW)}  ${"RULE".padEnd(ruleW)}  ${"SERVER".padEnd(serverW)}  FINDING`),
     );
-    for (const f of result.findings) {
+    for (const f of findings) {
       const sev = paint(SEVERITY_STYLE[f.severity], ` ${f.severity.toUpperCase()} `.padEnd(sevW));
       out.push(
         ` ${sev}  ${f.ruleId.padEnd(ruleW)}  ${truncate(f.serverName, serverW).padEnd(serverW)}  ${truncate(f.title, titleW)}`,
@@ -108,12 +110,21 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
 
     out.push("");
     out.push(paint("bold", "Details"));
-    result.findings.forEach((f, i) => {
+    findings.forEach((f, i) => {
       const where = f.line ? `${displayPath(f.source)}:${f.line}` : displayPath(f.source);
       out.push(`${dim(`${String(i + 1).padStart(2)}.`)} ${paint(SEVERITY_STYLE[f.severity], f.ruleId)} ${f.title} ${dim(`(${where})`)}`);
       out.push(`    ${f.detail}`);
       out.push(`    ${paint("green", "fix:")} ${f.remediation}`);
     });
+  }
+
+  if (suppressed.length > 0) {
+    out.push("");
+    out.push(paint("bold", `Suppressed (${suppressed.length}, not scored)`));
+    for (const f of suppressed) {
+      const until = f.suppression?.until ? `, until ${f.suppression.until}` : "";
+      out.push(dim(`  ${f.ruleId} ${f.serverName}${f.toolName ? `/${f.toolName}` : ""}: ${f.title} — ${f.suppression?.reason ?? ""}${until}`));
+    }
   }
 
   out.push("");
