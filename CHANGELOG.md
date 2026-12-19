@@ -11,6 +11,10 @@ changes; they are called out under **Changed** or **Removed**.
 - **`start --port` and `start --host`**, and a `HOST` variable. Flags beat `PORT` / `HOST`.
   `start --help` now lists every setting (`PORT`, `HOST`, `DATA_DIR`, `SCAN_ROOT`, `LOG_LEVEL`)
   with its default (TS-46).
+- **Try-it-now examples in the npm package (TS-47).** `examples/vulnerable/mcp.json`,
+  `examples/hardened/mcp.json` and `examples/poisoned-tools-list.json` now ship with the package,
+  and `toolsentry --help` / `toolsentry scan --help` end with an **Examples** section that prints
+  their full install path, so you can see every rule fire without cloning the repository.
 
 ### Changed
 - **Error messages say what went wrong in your terms, and what to do next (TS-45).** Every

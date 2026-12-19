@@ -46,6 +46,18 @@ cat tools-list.json | npx toolsentry scan -
 npx toolsentry scan --fail-on high
 ```
 
+See the rules fire before you point toolsentry at your own configs: the package ships three
+samples in `examples/` (a config that trips all eight rules, a hardened one that scores 100/100,
+and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
+global install they sit next to the package:
+
+```bash
+npm i -g toolsentry
+toolsentry scan "$(npm root -g)/toolsentry/examples/vulnerable"                 # every rule fires, grade F
+toolsentry scan "$(npm root -g)/toolsentry/examples/hardened"                   # 100/100, grade A
+toolsentry scan "$(npm root -g)/toolsentry/examples/poisoned-tools-list.json"   # hidden base64 instruction
+```
+
 Requires **Node.js 24.15+ or 26+**. Scan history uses the built-in `node:sqlite`. Node 22 and
 earlier 24 releases print an "SQLite is an experimental feature" warning on every run (Node 22
 works otherwise, but isn't supported).
@@ -325,7 +337,7 @@ npm run build       # compile to dist/
 npm run scan -- tests/fixtures/vulnerable
 ```
 
-Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`).
+Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`) · `examples/` (byte-for-byte copies of those three, shipped in the npm package).
 
 ## Security
 

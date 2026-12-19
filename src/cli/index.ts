@@ -32,6 +32,7 @@ import {
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
 import { createDatabase, type Database } from "../db/index.js";
 import { VERSION } from "../version.js";
+import { examplesHelp } from "./examples.js";
 import { renderHistory, renderScan } from "./report.js";
 import { listenErrorMessage, listensLocallyOnly, resolveListenAddress, serverUrl, START_SETTINGS_HELP } from "./start.js";
 
@@ -183,6 +184,7 @@ program
   // subcommands are added, so they inherit it.
   .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : EXIT_ERROR))
   .showSuggestionAfterError(true)
+  .addHelpText("after", examplesHelp())
   .addHelpText("after", EXIT_CODES_HELP)
   .hook("preAction", (_program, command) => {
     // `.env` is for running the server, so only `start` reads it (from the
@@ -218,6 +220,7 @@ program
   )
   .option("--config <path>", `policy file to use instead of ${CONFIG_FILENAME} in the scanned directory`)
   .option("--no-save", "don't record this scan in local history")
+  .addHelpText("after", examplesHelp())
   .addHelpText("after", EXIT_CODES_HELP)
   .action(async (path: string, rawOptions: unknown) => {
     const options = parseOptions(scanOptionsSchema, rawOptions);

@@ -133,7 +133,7 @@ the 2026 static attack surface.
   output in the suite matches `/NaN|Invalid input|\.\d+:|failOn|maxDepth/`.
 
 ### TS-46 · `start`: clear startup errors and documented settings
-- **Priority:** P1 · **Status:** in-progress (#28)
+- **Priority:** P1 · **Status:** done (#28)
 - **Rationale:** starting the API on a busy port prints a raw Node crash
   (`Unhandled 'error' event … EADDRINUSE`); `start --help` says nothing about the port or storage.
 - **Scope:** handle listen errors: `EADDRINUSE` → "port 8080 is already in use; set PORT=…",
