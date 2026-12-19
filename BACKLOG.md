@@ -173,7 +173,7 @@ the 2026 static attack surface.
   pass on a loaded machine.
 
 ### TS-03 · Suppressions with justification and expiry
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-02
+- **Priority:** P0 · **Status:** in-progress (#34) · **Depends on:** TS-02
 - **Rationale:** noisy scanners get removed from CI; suppressions must be auditable, not silent.
 - **Scope:** `suppressions[]` in the config: `{ rule, path?, server?, tool?, reason (required, ≥10 chars), until? (ISO date) }`.
   Suppressed findings excluded from score and `--fail-on`, kept in JSON (`suppressed: true`) and in
