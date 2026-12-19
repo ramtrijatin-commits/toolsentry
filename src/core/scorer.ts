@@ -4,11 +4,16 @@
  * Scoring starts at 100 and deducts per finding:
  *   critical −25 · high −15 · medium −8 · low −3   (floored at 0)
  * Grades: A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60
+ * Suppressed findings (`suppressed: true`) are not counted.
  */
 import { createHash } from "node:crypto";
 import { relative, sep } from "node:path";
 import type { DiscoveryError } from "./discovery.js";
 import { RULES, SEVERITY_RANK, type Finding, type Rule, type Severity } from "./rules.js";
+import { POLICY_RULE } from "./suppressions.js";
+
+/** Every rule a result can reference: the detection rules plus the policy audit rule. */
+const SARIF_RULES: readonly Rule[] = [...RULES, POLICY_RULE];
 
 export const SEVERITY_PENALTY: Record<Severity, number> = { critical: 25, high: 15, medium: 8, low: 3 };
 
@@ -29,7 +34,7 @@ export interface ScoreResult {
 
 export function countBySeverity(findings: readonly Finding[]): SeverityCounts {
   const counts: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
-  for (const finding of findings) counts[finding.severity]++;
+  for (const finding of findings) if (!finding.suppressed) counts[finding.severity]++;
   return counts;
 }
 
@@ -51,9 +56,9 @@ export function score(findings: readonly Finding[]): ScoreResult {
   return { score: value, grade: gradeFor(value), counts };
 }
 
-/** True when any finding is at or above `threshold`. */
+/** True when any unsuppressed finding is at or above `threshold`. */
 export function exceedsThreshold(findings: readonly Finding[], threshold: Severity): boolean {
-  return findings.some((f) => SEVERITY_RANK[f.severity] >= SEVERITY_RANK[threshold]);
+  return findings.some((f) => !f.suppressed && SEVERITY_RANK[f.severity] >= SEVERITY_RANK[threshold]);
 }
 
 // --------------------------------------------------------------------------
@@ -136,7 +141,7 @@ function sarifRule(rule: Rule) {
 
 export function toSarif(findings: readonly Finding[], options: SarifOptions = {}) {
   const baseDir = options.baseDir ?? process.cwd();
-  const ruleIndex = new Map(RULES.map((rule, i) => [rule.id, i]));
+  const ruleIndex = new Map(SARIF_RULES.map((rule, i) => [rule.id, i]));
 
   return {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
@@ -148,7 +153,7 @@ export function toSarif(findings: readonly Finding[], options: SarifOptions = {}
             name: "toolsentry",
             version: options.version ?? "0.0.0",
             informationUri: "https://github.com/ramtrijatin-commits/toolsentry",
-            rules: RULES.map(sarifRule),
+            rules: SARIF_RULES.map(sarifRule),
           },
         },
         ...(options.errors !== undefined ? { invocations: [sarifInvocation(options.errors, baseDir)] } : {}),
@@ -179,6 +184,9 @@ export function toSarif(findings: readonly Finding[], options: SarifOptions = {}
               .update([finding.ruleId, finding.serverName, finding.toolName ?? "", finding.detail].join("\u0000"))
               .digest("hex"),
           },
+          ...(finding.suppression
+            ? { suppressions: [{ kind: "external" as const, justification: finding.suppression.reason }] }
+            : {}),
           properties: { severity: finding.severity },
         })),
       },
