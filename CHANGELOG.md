@@ -7,6 +7,11 @@ changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+- **`start --port` and `start --host`**, and a `HOST` variable. Flags beat `PORT` / `HOST`.
+  `start --help` now lists every setting (`PORT`, `HOST`, `DATA_DIR`, `SCAN_ROOT`, `LOG_LEVEL`)
+  with its default (TS-46).
+
 ### Changed
 - **Error messages say what went wrong in your terms, and what to do next (TS-45).** Every
   user-input error in `scan`, `history`, `start` and `doctor` is one line and exits `2`:
@@ -23,11 +28,24 @@ changes; they are called out under **Changed** or **Removed**.
     messages instead of Zod wording (`Invalid option`, `expected array, received string`).
 - **Severities are case-insensitive**, in `--fail-on` and in the policy file's `failOn` and
   `rules.*.severity` (`HIGH`, ` High ` → `high`).
+- **`start` listens on `127.0.0.1` by default** (was every interface). The API has no
+  authentication, so it is no longer reachable from other machines unless you pass
+  `--host 0.0.0.0` / `HOST=0.0.0.0`, which prints a warning. The Docker image and compose file
+  set `HOST=0.0.0.0`, so containers behave as before (TS-46).
 - **Runs on Node.js 24 LTS, not only 26.** `engines` is now `^24.15.0 || >=26.0.0` (was
   `>=26.11.0`), so installing on Node 24.15 or later no longer prints `EBADENGINE`. 24.15.0 is
   the first 24 release whose built-in `node:sqlite` doesn't print an "experimental feature"
   warning on every run. Node 22 still prints it, so it stays unsupported. CI now tests 24.15.0,
   the latest 24, and 26, and fails if that warning appears.
+
+### Fixed
+- **`start` on a busy port** printed Node's raw `Unhandled 'error' event … EADDRINUSE` crash. It
+  now prints one line with the port and how to choose another (`--port` / `PORT`) and exits `2`.
+  Permission (`EACCES`), unknown-address and unresolvable-host errors get the same treatment.
+- **Invalid `PORT`, `HOST`, `LOG_LEVEL`, `DATA_DIR` or `SCAN_ROOT`** values give plain messages
+  (`PORT: must be a whole number from 1 to 65535. Fix or unset PORT.`) instead of Zod wording
+  (`Invalid input: expected number, received NaN`), still without echoing the value.
+  `PORT` accepts digits only (`0x1F90`, `8e3` were accepted), and `LOG_LEVEL` any case (TS-46).
 
 ## [0.1.0] - 2026-12-17
 

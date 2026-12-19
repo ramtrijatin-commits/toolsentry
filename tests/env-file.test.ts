@@ -162,7 +162,7 @@ describe("CLI and .env", () => {
           reject(new Error(`server exited ${code}: ${out}`));
         });
       });
-      expect(line).toContain(`http://localhost:${port}`);
+      expect(line).toContain(`http://127.0.0.1:${port}`);
       expect(line).toContain(join(dataDir, "app.db"));
     } finally {
       child.kill("SIGTERM");
