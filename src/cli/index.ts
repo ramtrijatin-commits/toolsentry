@@ -27,6 +27,7 @@ import {
   quoteInput,
   resolvePolicy,
   severityInputSchema,
+  suppressionWarnings,
   type LoadedPolicyConfig,
 } from "../core/policy-config.js";
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
@@ -236,13 +237,19 @@ program
     }
     const policy = resolvePolicy(loaded?.config, { exclude: options.exclude, failOn: options.failOn });
     if (!machineOutput) {
-      for (const warning of policyWarnings(policy.rules)) console.error(`toolsentry: warning: ${warning}`);
+      const warnings = [...policyWarnings(policy.rules), ...suppressionWarnings(policy.suppressions)];
+      for (const warning of warnings) console.error(`toolsentry: warning: ${warning}`);
     }
 
     if (path !== "-" && !existsSync(path)) {
       fail(`error: Path not found: ${path}. Run toolsentry inside your project, or pass the path to a config file.`);
     }
 
+    const scanPolicy = {
+      rules: policy.rules,
+      suppressions: policy.suppressions,
+      ...(loaded ? { policySource: loaded.path } : {}),
+    };
     const database = options.save ? tryOpenDatabase(machineOutput) : undefined;
     const engine = new Engine(database);
 
@@ -250,7 +257,7 @@ program
     try {
       result =
         path === "-"
-          ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"), { rules: policy.rules })
+          ? await engine.evaluate(discoverFromText(readFileSync(0, "utf8"), "stdin"), scanPolicy)
           : await engine.scan(
               {
                 path,
@@ -258,7 +265,7 @@ program
                 ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
                 ...(policy.exclude !== undefined ? { exclude: [...policy.exclude] } : {}),
               },
-              { rules: policy.rules },
+              scanPolicy,
             );
     } catch (err) {
       fail((err as Error).message);

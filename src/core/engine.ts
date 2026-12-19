@@ -4,6 +4,8 @@
  * `ee/` may extend behaviour by injecting a richer engine or extra rules
  * at startup, but `src/` never imports from `ee/` — dependency injection only.
  */
+import { statSync } from "node:fs";
+import { dirname, isAbsolute } from "node:path";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/index.js";
@@ -18,6 +20,7 @@ import {
 } from "./discovery.js";
 import { applySeverityOverrides, enabledRules, type RuleOverride } from "./policy-config.js";
 import { RULES, runRules, type Finding, type Rule } from "./rules.js";
+import { applySuppressions, type Suppression } from "./suppressions.js";
 import { score, type Grade, type SeverityCounts } from "./scorer.js";
 
 /**
@@ -50,6 +53,26 @@ export interface ScanOptions {
    * caller): `enabled: false` skips a rule, `severity` re-labels its findings.
    */
   rules?: Readonly<Record<string, RuleOverride>>;
+  /**
+   * Accepted findings (from `toolsentry.config.json`): matched findings are
+   * kept with `suppressed: true` but not scored; expired or unused entries
+   * become POLICY-01 findings.
+   */
+  suppressions?: readonly Suppression[];
+  /** Policy file the suppressions came from, reported on POLICY-01 findings. */
+  policySource?: string;
+  /** Clock for suppression expiry (default: now). */
+  now?: Date;
+}
+
+/** Directory that suppression `path` globs are relative to: the target, or a target file's directory. */
+function scanRoot(target: string): string {
+  if (!isAbsolute(target)) return target;
+  try {
+    return statSync(target).isDirectory() ? target : dirname(target);
+  } catch {
+    return target;
+  }
 }
 
 export interface ScanResult {
@@ -114,7 +137,15 @@ export class Engine {
   /** Runs rules + scoring over an already-discovered inventory. */
   async evaluate(inventory: DiscoveredInventory, options: ScanOptions = {}): Promise<ScanResult> {
     const overrides = options.rules ?? {};
-    const findings = applySeverityOverrides(runRules(inventory, enabledRules(this.rules, overrides)), overrides);
+    let findings = applySeverityOverrides(runRules(inventory, enabledRules(this.rules, overrides)), overrides);
+    // With no servers nothing was assessed, so "matched nothing" would be noise.
+    if (options.suppressions && options.suppressions.length > 0 && inventory.servers.length > 0) {
+      findings = applySuppressions(findings, options.suppressions, {
+        root: scanRoot(inventory.target),
+        now: options.now ?? new Date(),
+        source: options.policySource ?? "toolsentry.config.json",
+      });
+    }
     const scored = score(findings);
     const result: ScanResult = {
       target: inventory.target,
@@ -161,10 +192,12 @@ export class Engine {
       .returning({ id: scans.id });
     const scanId = row!.id;
 
-    if (result.findings.length > 0) {
+    // History holds what was scored: suppressed findings are left out.
+    const scoredFindings = result.findings.filter((f) => !f.suppressed);
+    if (scoredFindings.length > 0) {
       try {
         await db.insert(findingsTable).values(
-          result.findings.map((f) => ({
+          scoredFindings.map((f) => ({
             scanId,
             ruleId: f.ruleId,
             severity: f.severity,

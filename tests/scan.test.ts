@@ -148,8 +148,8 @@ describe("discovery", () => {
 
   it("finds every fixture recursively", () => {
     const inv = discover(fixture(), { recursive: true });
-    expect(inv.sources).toHaveLength(3);
-    expect(inv.servers).toHaveLength(12);
+    expect(inv.sources).toHaveLength(5); // + tests/fixtures/suppressions/{active,expired}
+    expect(inv.servers).toHaveLength(14);
   });
 
   it("throws on a missing path", () => {
@@ -427,7 +427,7 @@ describe("scorer", () => {
     const run = sarif.runs[0]!;
     expect(run.tool.driver.name).toBe("toolsentry");
     expect(run.tool.driver.version).toBe("9.9.9");
-    expect(run.tool.driver.rules.map((r) => r.id)).toEqual(RULES.map((r) => r.id));
+    expect(run.tool.driver.rules.map((r) => r.id)).toEqual([...RULES.map((r) => r.id), "POLICY-01"]);
     expect(run.tool.driver.rules.every((r) => Number(r.properties["security-severity"]) > 0)).toBe(true);
     expect(run.results).toHaveLength(findings.length);
 
@@ -660,7 +660,7 @@ describe("toolsentry CLI", () => {
     expect(cli(["history", "--json"]).stdout.trim()).toBe("[]"); // empty scan not recorded
     const recursive = cli(["scan", fixture(), "-r", "--fail-on", "high"]);
     expect(recursive.status).toBe(1);
-    expect(recursive.stdout).toMatch(/3 sources · 12 servers/);
+    expect(recursive.stdout).toMatch(/5 sources · 14 servers/);
   });
 
   it("quotes paths with spaces in the --recursive tip", () => {

@@ -22,7 +22,10 @@ export interface OwaspCatalogEntry {
   readonly entries: Readonly<Record<string, string>>;
 }
 
-/** Which OWASP entries a rule maps to. Every rule maps to at least one ASI entry. */
+/**
+ * Which OWASP entries a rule maps to. Every detection rule (`RULES`) maps to at
+ * least one ASI entry; POLICY-01, which audits the policy file, maps to none.
+ */
 export interface OwaspMapping {
   readonly mcp?: readonly string[];
   readonly asi: readonly string[];

@@ -1,0 +1,5 @@
+{
+  "suppressions": [
+    { "rule": "MCP-07", "server": "local", "path": "mcp.json", "reason": "internal mirror pins the version at install time" }
+  ]
+}

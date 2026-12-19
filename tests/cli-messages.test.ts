@@ -192,7 +192,7 @@ describe("policy file errors", () => {
 
   it("a key with nothing close lists the allowed keys", () => {
     expect(() => parsePolicyConfig({ banana: 1 }, "p.json")).toThrow(
-      'p.json: unknown key "banana" (allowed: $schema, exclude, failOn, rules)',
+      'p.json: unknown key "banana" (allowed: $schema, exclude, failOn, rules, suppressions)',
     );
   });
 

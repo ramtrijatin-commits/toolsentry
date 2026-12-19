@@ -8,6 +8,12 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **Suppressions with justification and expiry (TS-03).** `suppressions[]` in
+  `toolsentry.config.json` accepts a finding by `rule` and optionally `server`, `tool` and `path`,
+  with a required `reason` and an optional `until` date. Suppressed findings leave the score and
+  `--fail-on` but stay in human output, JSON (`suppressed: true`) and SARIF
+  (`suppressions[].justification`). Expired or unused suppressions are reported as a new Low
+  rule, **POLICY-01**.
 - **`start --port` and `start --host`**, and a `HOST` variable. Flags beat `PORT` / `HOST`.
   `start --help` now lists every setting (`PORT`, `HOST`, `DATA_DIR`, `SCAN_ROOT`, `LOG_LEVEL`)
   with its default (TS-46).
