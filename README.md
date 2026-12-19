@@ -154,7 +154,7 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
                              (repeatable, max 32), e.g. --exclude 'tests/fixtures/**'
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
-  --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low
+  --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low (any case)
   --config <path>            Policy file to use instead of ./toolsentry.config.json
   --no-save                  Don't record the scan in local history
 
@@ -172,6 +172,10 @@ Exit codes (also shown in `toolsentry --help`):
 | `2` | Usage error (unknown command or option, missing or invalid value, too many arguments), path not found, invalid policy file, a config that can't be read, or a failed `doctor` check |
 
 Usage errors keep Commander's hint, e.g. `error: unknown option '--recursiv' (Did you mean --recursive?)`.
+Invalid values name the flag as you typed it and what it accepts, e.g.
+`error: --fail-on must be one of: critical, high, medium, low (got "hgih")` or
+`error: --max-depth: expected a whole number ≥ 0 (got "abc")`. Severities are case-insensitive
+(`--fail-on HIGH` works).
 
 **Unreadable configs fail closed.** If a config you pointed toolsentry at can't be read or
 parsed (a well-known file such as `mcp.json` or `.vscode/mcp.json`, a file passed as the path,
@@ -229,7 +233,10 @@ the file given with `--config <path>`:
   file's `exclude` list; `--fail-on` replaces `failOn`.
 - **Strict:** unknown keys, unknown rule IDs (case-sensitive) and invalid values are errors: the
   scan exits `2` with a path-qualified message such as
-  `toolsentry.config.json: rules.MCP-01.severity: Invalid option …`. A config is never silently ignored.
+  `toolsentry.config.json: rules.MCP-01.severity: Invalid option …`. A mistyped key suggests the
+  nearest known one (`unknown key "failon" (did you mean "failOn"?)`), and invalid JSON reports
+  the line and column (`toolsentry.config.json:3:15: config file is not valid JSON: …`), never
+  the file's content. A config is never silently ignored.
 - Disabling or downgrading a **Critical** rule prints a warning in human output.
 - JSON only, max 256 KiB. An auto-discovered config that is a symlink pointing outside the scanned
   directory is refused; pass it with `--config` if that is intended.

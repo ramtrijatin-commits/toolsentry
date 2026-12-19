@@ -18,7 +18,7 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "./discovery.js";
+import { excludePatternSchema, locateJsonSyntaxError, MAX_EXCLUDE_PATTERNS } from "./discovery.js";
 import { RULES, SEVERITY_RANK, severitySchema, type Finding, type Rule, type Severity } from "./rules.js";
 
 export const CONFIG_FILENAME = "toolsentry.config.json";
@@ -77,11 +77,76 @@ export interface LoadedPolicyConfig {
   readonly config: PolicyConfig;
 }
 
+/** Keys each object in the file accepts, by its location; used to suggest a fix for a typo. */
+const TOP_LEVEL_KEYS = ["$schema", "exclude", "failOn", "rules"] as const;
+const RULE_OVERRIDE_KEYS = ["enabled", "severity"] as const;
+/** Longer keys are not worth comparing: no real key is near them. */
+const MAX_SUGGEST_LENGTH = 64;
+/** A file full of junk keys gets a short message, not one line per key. */
+const MAX_REPORTED_KEYS = 5;
+
+/** Levenshtein distance, cut off early once it exceeds `limit`. Inputs are short (≤ 64). */
+function editDistance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+      current.push(value);
+      rowMin = Math.min(rowMin, value);
+    }
+    if (rowMin > limit) return limit + 1;
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/**
+ * The known key closest to `key`: an exact match ignoring case and `-`/`_`
+ * (so `failon`, `fail_on` and `fail-on` all suggest `failOn`), else the nearest
+ * within two edits. `undefined` when nothing is close.
+ */
+export function nearestKey(key: string, known: readonly string[]): string | undefined {
+  if (key.length > MAX_SUGGEST_LENGTH) return undefined;
+  const fold = (s: string) => s.toLowerCase().replace(/[-_]/g, "");
+  const folded = known.find((candidate) => fold(candidate) === fold(key));
+  if (folded) return folded;
+  let best: string | undefined;
+  let bestDistance = 3;
+  for (const candidate of known) {
+    const distance = editDistance(key.toLowerCase(), candidate.toLowerCase(), 2);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function describeUnknownKeys(issue: z.core.$ZodIssue): string | undefined {
+  if (issue.code !== "unrecognized_keys") return undefined;
+  const known = issue.path.length === 0 ? TOP_LEVEL_KEYS : issue.path[0] === "rules" ? RULE_OVERRIDE_KEYS : undefined;
+  if (!known) return undefined;
+  const shownKeys = issue.keys.slice(0, MAX_REPORTED_KEYS).map((key) => {
+      const shown = JSON.stringify(key.length > MAX_SUGGEST_LENGTH ? `${key.slice(0, MAX_SUGGEST_LENGTH)}...` : key);
+      const suggestion = nearestKey(key, known);
+      return suggestion
+        ? `unknown key ${shown} (did you mean "${suggestion}"?)`
+        : `unknown key ${shown} (allowed: ${known.join(", ")})`;
+  });
+  const more = issue.keys.length - shownKeys.length;
+  return more > 0 ? `${shownKeys.join("; ")}; and ${more} more unknown keys` : shownKeys.join("; ");
+}
+
 /** Formats Zod issues as `<file>: <dotted.path>: <message>; …`. */
 function formatIssues(file: string, error: z.ZodError): string {
   const issues = error.issues.map((issue) => {
     const where = issue.path.map(String).join(".");
-    return where ? `${where}: ${issue.message}` : issue.message;
+    const message = describeUnknownKeys(issue) ?? issue.message;
+    return where ? `${where}: ${message}` : message;
   });
   return `${file}: ${issues.join("; ")}`;
 }
@@ -107,12 +172,24 @@ function readConfigFile(path: string): PolicyConfig {
     throw new PolicyConfigError(`${path}: config file is too large (max ${MAX_CONFIG_BYTES} bytes)`);
   }
 
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    throw new PolicyConfigError(`${path}: config file not found or unreadable`);
+  }
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(text);
   } catch {
     // Deliberately no parser message: Node's JSON errors quote file content.
-    throw new PolicyConfigError(`${path}: config file is not valid JSON`);
+    // Report the position and a generic reason instead, like config files.
+    const syntax = locateJsonSyntaxError(text.charCodeAt(0) === 0xfeff ? ` ${text.slice(1)}` : text);
+    throw new PolicyConfigError(
+      syntax
+        ? `${path}:${syntax.line}:${syntax.column}: config file is not valid JSON: ${syntax.reason}`
+        : `${path}: config file is not valid JSON`,
+    );
   }
   return parsePolicyConfig(raw, path);
 }

@@ -10,7 +10,7 @@
  * Exit codes: 0 ok · 1 findings at/above --fail-on · 2 usage or runtime error
  * (including unknown commands/options, unreadable configs and doctor failures)
  */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Command } from "commander";
@@ -29,21 +29,58 @@ import { renderHistory, renderScan } from "./report.js";
 
 const EXIT_ERROR = 2;
 
+/** CLI flag names, as the user types them, for the option keys Commander produces. */
+const FLAG_NAMES: Readonly<Record<string, string>> = {
+  failOn: "--fail-on",
+  maxDepth: "--max-depth",
+  exclude: "--exclude",
+  config: "--config",
+  limit: "--limit",
+};
+
+/** Quotes a user-typed value for an error message, shortened so a huge argument can't flood stderr. */
+function quoteValue(value: unknown): string {
+  const text = String(value);
+  return JSON.stringify(text.length > 80 ? `${text.slice(0, 77)}...` : text);
+}
+
+/** `--fail-on`: one of the severities, case-insensitively (`HIGH` → `high`). */
+const failOnFlagSchema = z.preprocess(
+  (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
+  z.enum(severitySchema.options, {
+    error: (issue) => `must be one of: ${severitySchema.options.join(", ")} (got ${quoteValue(issue.input)})`,
+  }),
+);
+
+/**
+ * A whole-number flag in [min, max]. Digits only: no `NaN`, no `1.5`, and no
+ * surprises from `Number()` such as "" → 0, "0x10" → 16 or "1e1" → 10.
+ */
+function wholeNumberFlag(min: number, max: number) {
+  return z
+    .string()
+    .refine((raw) => /^\d{1,6}$/.test(raw.trim()) && Number(raw) >= min, {
+      error: (issue) => `expected a whole number ≥ ${min} (got ${quoteValue(issue.input)})`,
+    })
+    .transform((raw) => Number(raw))
+    .refine((n) => n <= max, { error: (issue) => `expected a whole number ≤ ${max} (got ${quoteValue(issue.input)})` });
+}
+
 const scanOptionsSchema = z
   .object({
     json: z.boolean().optional(),
     sarif: z.boolean().optional(),
-    failOn: severitySchema.optional(),
+    failOn: failOnFlagSchema.optional(),
     save: z.boolean().default(true),
     recursive: z.boolean().optional(),
-    maxDepth: z.coerce.number().int().min(0).max(64).optional(),
-    exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} --exclude patterns`).optional(),
-    config: z.string().min(1, "--config must not be empty").optional(),
+    maxDepth: wholeNumberFlag(0, 64).optional(),
+    exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} patterns`).optional(),
+    config: z.string().min(1, "must not be empty").optional(),
   })
   .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
 
 const historyOptionsSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(500).default(20),
+  limit: wholeNumberFlag(1, 500).default(20),
   json: z.boolean().optional(),
 });
 
@@ -94,10 +131,27 @@ function fail(message: string): never {
   process.exit(EXIT_ERROR);
 }
 
+/**
+ * One option error in the user's terms: the flag as typed (`--fail-on`, not
+ * `failOn`), and for a repeatable flag the offending value instead of an index.
+ */
+function describeOptionIssue(issue: z.core.$ZodIssue, raw: unknown): string {
+  const [key, index] = issue.path;
+  if (typeof key !== "string") return issue.message;
+  const flag = FLAG_NAMES[key] ?? `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+  if (key === "failOn") return `${flag} ${issue.message}`;
+  if (typeof index === "number") {
+    const values = (raw as Record<string, unknown> | null)?.[key];
+    const value = Array.isArray(values) ? values[index] : undefined;
+    return `${flag} ${quoteValue(value)}: ${issue.message}`;
+  }
+  return `${flag}: ${issue.message}`;
+}
+
 function parseOptions<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
-    fail(parsed.error.issues.map((i) => (i.path.length ? `--${i.path.join(".")}: ${i.message}` : i.message)).join("; "));
+    fail(`error: ${parsed.error.issues.map((issue) => describeOptionIssue(issue, raw)).join("; ")}`);
   }
   return parsed.data;
 }
@@ -155,7 +209,7 @@ program
   .argument("[path]", "directory, config file, tool-definition JSON, or `-` for stdin", ".")
   .option("--json", "print the full result as JSON")
   .option("--sarif", "print a SARIF 2.1.0 log (for GitHub Code Scanning)")
-  .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low")
+  .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low (any case)")
   .option("-r, --recursive", "also search subdirectories (skips node_modules, .git, dist, …)")
   .option("--max-depth <n>", `maximum subdirectory depth with --recursive (default ${DEFAULT_MAX_DEPTH})`)
   .option(
@@ -176,11 +230,15 @@ program
     try {
       loaded = loadPolicyConfig(path === "-" ? undefined : path, options.config);
     } catch (err) {
-      fail((err as Error).message);
+      fail(`error: ${(err as Error).message}`);
     }
     const policy = resolvePolicy(loaded?.config, { exclude: options.exclude, failOn: options.failOn });
     if (!machineOutput) {
       for (const warning of policyWarnings(policy.rules)) console.error(`toolsentry: warning: ${warning}`);
+    }
+
+    if (path !== "-" && !existsSync(path)) {
+      fail(`error: Path not found: ${path}. Run toolsentry inside your project, or pass the path to a config file.`);
     }
 
     const database = options.save ? tryOpenDatabase(machineOutput) : undefined;
