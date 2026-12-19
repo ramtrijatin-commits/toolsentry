@@ -7,7 +7,12 @@ changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- **Runs on Node.js 24 LTS, not only 26.** `engines` is now `^24.15.0 || >=26.0.0` (was
+  `>=26.11.0`), so installing on Node 24.15 or later no longer prints `EBADENGINE`. 24.15.0 is
+  the first 24 release whose built-in `node:sqlite` doesn't print an "experimental feature"
+  warning on every run. Node 22 still prints it, so it stays unsupported. CI now tests 24.15.0,
+  the latest 24, and 26, and fails if that warning appears.
 
 ## [0.1.0] - 2026-12-17
 
