@@ -157,7 +157,7 @@ the 2026 static attack surface.
   the hardened one scores 100.
 
 ### TS-48 · Deterministic bound for the worst-case `--exclude` pattern test
-- **Priority:** P1 · **Status:** in-progress (#33) · **Depends on:** —
+- **Priority:** P1 · **Status:** done (#33) · **Depends on:** —
 - **Rationale:** `tests/exclude.test.ts` › "stays fast with the maximum number of worst-case
   patterns" still checks wall-clock time (`< 4000 ms`). Under heavy load (load average ≈ 20) it
   took 5.3–6.6 s, and the full suite failed while it passed when run alone (evidence: comment on
@@ -185,7 +185,7 @@ the 2026 static attack surface.
   expiry tested with an injected clock; a suppression matching nothing is reported as unused (Low).
 
 ### TS-04 · OWASP mapping on every rule (MCP Top 10, Agentic ASI01–ASI10, LLM Top 10)
-- **Priority:** P0 · **Status:** ready
+- **Priority:** P0 · **Status:** in-progress (#35)
 - **Rationale:** reviewers and buyers now speak OWASP Agentic/MCP; also the data source for v1.0 compliance packs.
 - **Scope:** `owasp: { mcp?: string[]; asi: string[]; llm?: string[] }` on `Rule`; SARIF
   `properties.tags` + `helpUri` per rule; README rule table column. OWASP MCP Top 10 is beta — IDs
