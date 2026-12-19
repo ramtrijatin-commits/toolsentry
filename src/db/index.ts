@@ -4,7 +4,10 @@
  * Uses Node's built-in `node:sqlite` module via `drizzle-orm/node-sqlite`.
  * Node 26.11 introduces an async-capable `Database` class alongside the
  * original `DatabaseSync`; we prefer `Database` when present and fall back
- * to `DatabaseSync` so this keeps working on earlier Node 26 patch releases.
+ * to `DatabaseSync`, which is all that Node 22 and 24 have. The engines floor
+ * (22.23.0 / 24.11.1 / 26.0.0) is where `node:sqlite` has
+ * `StatementSync.setReturnArrays` (used by drizzle) and no longer prints an
+ * ExperimentalWarning; CI tests each floor.
  *
  * Boots with "zero config": the configured `DATA_DIR` (by default a per-user
  * directory outside the scanned project, see `defaultDataDir`) is created

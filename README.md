@@ -46,7 +46,10 @@ cat tools-list.json | npx toolsentry scan -
 npx toolsentry scan --fail-on high
 ```
 
-From source (Node.js 26+):
+Requires **Node.js 22.23+, 24.11.1+ or 26+**. Scan history uses the built-in `node:sqlite`, which
+older releases lack, or flag as experimental with a warning on every run.
+
+From source:
 
 ```bash
 git clone https://github.com/ramtrijatin-commits/toolsentry && cd toolsentry

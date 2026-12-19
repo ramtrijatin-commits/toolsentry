@@ -15,8 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PROBE (temporary): find the lowest Node that passes. Final matrix replaces this.
-        node-version: [24.11.0, 24.11.1, 26.0.0]
+        # The engines floor on each supported line (package.json), the latest of
+        # each line, and current. Below the floors, node:sqlite prints an
+        # ExperimentalWarning on stderr (22.16–22.22, 24.0–24.11.0) or is missing
+        # StatementSync.setReturnArrays / needs --experimental-sqlite (older).
+        node-version: [22.23.0, 22.x, 24.11.1, 24.x, 26.x]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
