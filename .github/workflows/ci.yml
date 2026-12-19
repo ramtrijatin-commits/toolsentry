@@ -15,11 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The engines floor on each supported line (package.json), the latest of
-        # each line, and current. Below the floors, node:sqlite prints an
-        # ExperimentalWarning on stderr (22.16–22.22, 24.0–24.11.0) or is missing
-        # StatementSync.setReturnArrays / needs --experimental-sqlite (older).
-        node-version: [22.23.0, 22.x, 24.11.1, 24.x, 26.x]
+        # PROBE (temporary): which releases are free of the SQLite ExperimentalWarning.
+        node-version: [22.16.0, 22.x, 24.0.0, 24.14.0, 24.15.0, 24.15.1, 24.16.0, 24.x, 26.0.0, 26.x]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,9 +48,11 @@ jobs:
           # expect <code> <cmd...>: run the command and require that exit code.
           expect() {
             want=$1; shift
-            set +e; "$@"; got=$?; set -e
+            set +e; "$@" 2> >(tee "$RUNNER_TEMP/stderr" >&2); got=$?; set -e
+            wait
             echo "exit $got (want $want): $*"
             if [ "$got" -ne "$want" ]; then echo "::error::expected exit $want, got $got: $*"; exit 1; fi
+            if grep -q "ExperimentalWarning" "$RUNNER_TEMP/stderr"; then echo "::error::Node printed an ExperimentalWarning: $*"; exit 1; fi
           }
           expect 0 node "$cli" scan tests/fixtures/hardened --fail-on low --no-save
           expect 1 node "$cli" scan tests/fixtures/vulnerable --fail-on high --no-save

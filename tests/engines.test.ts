@@ -2,9 +2,14 @@
  * The Node engines floor in package.json is real: CI runs the full suite on
  * every floor version, and the Node running this suite satisfies `engines`.
  * Below the floors, `node:sqlite` lacks StatementSync.setReturnArrays (used by
- * drizzle) or prints an ExperimentalWarning on stderr.
+ * drizzle) or prints an ExperimentalWarning on stderr on every run.
  */
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
@@ -61,5 +66,33 @@ describe("Node engines", () => {
     expect(satisfies("24.11.1", range)).toBe(true);
     expect(satisfies("25.9.0", range)).toBe(false);
     expect(satisfies("26.0.0", range)).toBe(true);
+  });
+});
+
+describe("stderr on a normal run", () => {
+  const cliPath = fileURLToPath(new URL("../src/cli/index.ts", import.meta.url));
+  const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const hardened = fileURLToPath(new URL("./fixtures/hardened", import.meta.url));
+
+  // Catches Node releases whose node:sqlite prints "ExperimentalWarning: SQLite
+  // is an experimental feature" whenever scan history is used.
+  it("a scan that saves history, and history itself, print nothing on stderr", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "toolsentry-engines-"));
+    try {
+      const run = (args: string[]) =>
+        spawnSync(process.execPath, ["--import", tsxLoader, cliPath, ...args], {
+          env: { ...process.env, DATA_DIR: dataDir, NO_COLOR: "1" },
+          encoding: "utf8",
+        });
+      const scan = run(["scan", hardened]);
+      expect(scan.status).toBe(0);
+      expect(scan.stdout).toContain("Saved as scan #1");
+      expect(scan.stderr).toBe("");
+      const history = run(["history", "--json"]);
+      expect(history.status).toBe(0);
+      expect(history.stderr).toBe("");
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });
