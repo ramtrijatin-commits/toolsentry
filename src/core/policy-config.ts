@@ -25,10 +25,36 @@ export const CONFIG_FILENAME = "toolsentry.config.json";
 /** Config files are small; anything larger is almost certainly not one. */
 export const MAX_CONFIG_BYTES = 256 * 1024;
 
+/** Quotes a value the user typed for an error message, shortened so a huge value can't flood stderr. */
+export function quoteInput(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+  return JSON.stringify(text.length > 80 ? `${text.slice(0, 77)}...` : text);
+}
+
+/**
+ * A severity as people type it: any case, surrounding spaces ignored (`HIGH`,
+ * ` High ` → `high`). Anything else is one plain-language message that lists
+ * the valid values, quotes the value as typed, and suggests a fix: the nearest
+ * severity for a typo, else `example`.
+ */
+export function severityInputSchema(example: string) {
+  return z.unknown().transform((value, ctx): Severity => {
+    const parsed = severitySchema.safeParse(typeof value === "string" ? value.trim().toLowerCase() : value);
+    if (parsed.success) return parsed.data;
+    const nearest = typeof value === "string" ? nearestKey(value.trim(), severitySchema.options) : undefined;
+    const fix = nearest ? `Did you mean "${nearest}"?` : `For example: ${example}`;
+    ctx.addIssue({
+      code: "custom",
+      message: `must be one of: ${severitySchema.options.join(", ")} (got ${quoteInput(value)}). ${fix}`,
+    });
+    return z.NEVER;
+  });
+}
+
 export const ruleOverrideSchema = z
   .object({
-    enabled: z.boolean().optional(),
-    severity: severitySchema.optional(),
+    enabled: z.boolean({ error: "must be true or false" }).optional(),
+    severity: severityInputSchema('"severity": "low"').optional(),
   })
   .strict();
 export type RuleOverride = z.infer<typeof ruleOverrideSchema>;
@@ -39,9 +65,12 @@ const knownRuleIds = new Set(RULES.map((rule) => rule.id));
 export const policyConfigSchema = z
   .object({
     /** Editor hint (JSON Schema URL); accepted and ignored. */
-    $schema: z.string().max(2048).optional(),
-    exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS).optional(),
-    failOn: severitySchema.optional(),
+    $schema: z.string({ error: "must be a string (a JSON Schema URL)" }).max(2048).optional(),
+    exclude: z
+      .array(excludePatternSchema, { error: 'must be a list of glob patterns, for example ["tests/fixtures/**"]' })
+      .max(MAX_EXCLUDE_PATTERNS, `must have at most ${MAX_EXCLUDE_PATTERNS} patterns`)
+      .optional(),
+    failOn: severityInputSchema('"failOn": "high"').optional(),
     rules: z
       .unknown()
       // JSON.parse keeps "__proto__" as an own key, but z.record drops it before
@@ -51,7 +80,11 @@ export const policyConfigSchema = z
           typeof raw !== "object" || raw === null || !FORBIDDEN_KEYS.some((key) => Object.hasOwn(raw, key)),
         'rules must not contain "__proto__", "constructor" or "prototype" keys',
       )
-      .pipe(z.record(z.string().max(64), ruleOverrideSchema))
+      .pipe(
+        z.record(z.string().max(64), ruleOverrideSchema, {
+          error: 'must be an object of rule IDs, for example {"MCP-07": {"enabled": false}}',
+        }),
+      )
       .superRefine((rules, ctx) => {
         for (const id of Object.keys(rules)) {
           if (!knownRuleIds.has(id)) {
@@ -64,7 +97,7 @@ export const policyConfigSchema = z
         }
       })
       .optional(),
-  })
+  }, { error: 'must contain a JSON object, for example {"failOn": "high"}' })
   .strict();
 export type PolicyConfig = z.infer<typeof policyConfigSchema>;
 
@@ -162,11 +195,11 @@ function readConfigFile(path: string): PolicyConfig {
   let size: number;
   try {
     const stat = statSync(path);
-    if (!stat.isFile()) throw new PolicyConfigError(`${path}: config is not a regular file`);
+    if (!stat.isFile()) throw new PolicyConfigError(`${path}: config is not a regular file; pass the path to a JSON file`);
     size = stat.size;
   } catch (err) {
     if (err instanceof PolicyConfigError) throw err;
-    throw new PolicyConfigError(`${path}: config file not found or unreadable`);
+    throw new PolicyConfigError(`${path}: config file not found or unreadable; check the path (and --config, if you passed it)`);
   }
   if (size > MAX_CONFIG_BYTES) {
     throw new PolicyConfigError(`${path}: config file is too large (max ${MAX_CONFIG_BYTES} bytes)`);
@@ -176,7 +209,7 @@ function readConfigFile(path: string): PolicyConfig {
   try {
     text = readFileSync(path, "utf8");
   } catch {
-    throw new PolicyConfigError(`${path}: config file not found or unreadable`);
+    throw new PolicyConfigError(`${path}: config file not found or unreadable; check the path (and --config, if you passed it)`);
   }
   let raw: unknown;
   try {

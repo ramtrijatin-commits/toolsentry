@@ -20,8 +20,15 @@ import { createApp } from "../api/server.js";
 import { ConfigError, getConfig, loadConfig } from "../config.js";
 import { blockingErrors, DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
-import { CONFIG_FILENAME, loadPolicyConfig, policyWarnings, resolvePolicy, type LoadedPolicyConfig } from "../core/policy-config.js";
-import { severitySchema } from "../core/rules.js";
+import {
+  CONFIG_FILENAME,
+  loadPolicyConfig,
+  policyWarnings,
+  quoteInput,
+  resolvePolicy,
+  severityInputSchema,
+  type LoadedPolicyConfig,
+} from "../core/policy-config.js";
 import { exceedsThreshold, toSarif } from "../core/scorer.js";
 import { createDatabase, type Database } from "../db/index.js";
 import { VERSION } from "../version.js";
@@ -38,19 +45,10 @@ const FLAG_NAMES: Readonly<Record<string, string>> = {
   limit: "--limit",
 };
 
-/** Quotes a user-typed value for an error message, shortened so a huge argument can't flood stderr. */
-function quoteValue(value: unknown): string {
-  const text = String(value);
-  return JSON.stringify(text.length > 80 ? `${text.slice(0, 77)}...` : text);
-}
+const quoteValue = quoteInput;
 
-/** `--fail-on`: one of the severities, case-insensitively (`HIGH` → `high`). */
-const failOnFlagSchema = z.preprocess(
-  (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
-  z.enum(severitySchema.options, {
-    error: (issue) => `must be one of: ${severitySchema.options.join(", ")} (got ${quoteValue(issue.input)})`,
-  }),
-);
+/** `--fail-on`: one of the severities, case-insensitively (`HIGH` → `high`), with a suggested fix. */
+const failOnFlagSchema = severityInputSchema("--fail-on high");
 
 /**
  * A whole-number flag in [min, max]. Digits only: no `NaN`, no `1.5`, and no
@@ -77,7 +75,7 @@ const scanOptionsSchema = z
     exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} patterns`).optional(),
     config: z.string().min(1, "must not be empty").optional(),
   })
-  .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif are mutually exclusive" });
+  .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif can't be used together; pass only one of them" });
 
 const historyOptionsSchema = z.object({
   limit: wholeNumberFlag(1, 500).default(20),
@@ -373,6 +371,16 @@ program
     }
     if (!checks.every((check) => check.ok)) process.exitCode = EXIT_ERROR;
   });
+
+// Commander's own usage errors (unknown command or option, missing or extra
+// arguments) get the same next step as ours: where to see the right usage.
+for (const command of [program, ...program.commands]) {
+  const help = command === program ? "toolsentry --help" : `toolsentry ${command.name()} --help`;
+  command.configureOutput({
+    outputError: (message, write) =>
+      write(`toolsentry: ${message.trim().replace(/\s*\n\s*/g, " ").replace(/\.$/, "")}. See "${help}".\n`),
+  });
+}
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   if (err instanceof ConfigError) console.error(`toolsentry: error: ${err.message}`);

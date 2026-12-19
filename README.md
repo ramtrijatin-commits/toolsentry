@@ -171,11 +171,13 @@ Exit codes (also shown in `toolsentry --help`):
 | `1` | Findings at or above `--fail-on`. Nothing else exits 1, so CI can tell a security failure from a typo |
 | `2` | Usage error (unknown command or option, missing or invalid value, too many arguments), path not found, invalid policy file, a config that can't be read, or a failed `doctor` check |
 
-Usage errors keep Commander's hint, e.g. `error: unknown option '--recursiv' (Did you mean --recursive?)`.
-Invalid values name the flag as you typed it and what it accepts, e.g.
-`error: --fail-on must be one of: critical, high, medium, low (got "hgih")` or
+Every error is one line that says what was wrong and what to do next. Usage errors keep
+Commander's hint and point to the right help, e.g.
+`error: unknown option '--recursiv' (Did you mean --recursive?). See "toolsentry scan --help".`
+Invalid values name the flag as you typed it, list what it accepts and suggest a fix, e.g.
+`error: --fail-on must be one of: critical, high, medium, low (got "hgih"). Did you mean "high"?` or
 `error: --max-depth: expected a whole number ≥ 0 (got "abc")`. Severities are case-insensitive
-(`--fail-on HIGH` works).
+on the command line and in the policy file (`--fail-on HIGH`, `"failOn": "High"`).
 
 **Unreadable configs fail closed.** If a config you pointed toolsentry at can't be read or
 parsed (a well-known file such as `mcp.json` or `.vscode/mcp.json`, a file passed as the path,
@@ -233,7 +235,8 @@ the file given with `--config <path>`:
   file's `exclude` list; `--fail-on` replaces `failOn`.
 - **Strict:** unknown keys, unknown rule IDs (case-sensitive) and invalid values are errors: the
   scan exits `2` with a path-qualified message such as
-  `toolsentry.config.json: rules.MCP-01.severity: Invalid option …`. A mistyped key suggests the
+  `toolsentry.config.json: rules.MCP-01.severity: must be one of: critical, high, medium, low (got "bad")`.
+  Severities are case-insensitive. A mistyped key suggests the
   nearest known one (`unknown key "failon" (did you mean "failOn"?)`), and invalid JSON reports
   the line and column (`toolsentry.config.json:3:15: config file is not valid JSON: …`), never
   the file's content. A config is never silently ignored.

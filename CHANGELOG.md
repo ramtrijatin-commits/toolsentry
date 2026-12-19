@@ -8,6 +8,21 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Changed
+- **Error messages say what went wrong in your terms, and what to do next (TS-45).** Every
+  user-input error in `scan`, `history`, `start` and `doctor` is one line and exits `2`:
+  - **Flags.** Invalid values name the flag as typed (`--fail-on`, not `failOn`), quote the
+    value, list what is accepted and suggest a fix: `--fail-on must be one of: critical, high,
+    medium, low (got "hgih"). Did you mean "high"?`. `--max-depth` and `--limit` accept digits
+    only (`""`, `0x10` and `1e1` were silently accepted). `--exclude` errors show the pattern,
+    not `--exclude.0`.
+  - **Usage errors** (unknown command or option, missing or extra arguments) end with
+    `See "toolsentry <command> --help".`
+  - **Paths.** A missing scan path says to run inside your project or pass a config file.
+  - **Policy file.** A mistyped key suggests the nearest one (`"failon"` → `failOn`), invalid
+    JSON reports line and column without quoting content, and invalid values get plain
+    messages instead of Zod wording (`Invalid option`, `expected array, received string`).
+- **Severities are case-insensitive**, in `--fail-on` and in the policy file's `failOn` and
+  `rules.*.severity` (`HIGH`, ` High ` → `high`).
 - **Runs on Node.js 24 LTS, not only 26.** `engines` is now `^24.15.0 || >=26.0.0` (was
   `>=26.11.0`), so installing on Node 24.15 or later no longer prints `EBADENGINE`. 24.15.0 is
   the first 24 release whose built-in `node:sqlite` doesn't print an "experimental feature"

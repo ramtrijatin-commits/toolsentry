@@ -44,12 +44,22 @@ const FLAG_CASES: Case[] = [
   [
     "--fail-on typo",
     ["scan", HARDENED, "--fail-on", "hgih"],
-    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got "hgih")',
+    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got "hgih"). Did you mean "high"?',
+  ],
+  [
+    "--fail-on unknown word",
+    ["scan", HARDENED, "--fail-on", "banana"],
+    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got "banana"). For example: --fail-on high',
+  ],
+  [
+    "--fail-on typo in capitals is quoted as typed",
+    ["scan", HARDENED, "--fail-on", "HGIH"],
+    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got "HGIH"). Did you mean "high"?',
   ],
   [
     "--fail-on empty",
     ["scan", HARDENED, "--fail-on", ""],
-    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got "")',
+    'toolsentry: error: --fail-on must be one of: critical, high, medium, low (got ""). For example: --fail-on high',
   ],
   ["--max-depth not a number", ["scan", HARDENED, "--max-depth", "abc"], 'toolsentry: error: --max-depth: expected a whole number ≥ 0 (got "abc")'],
   ["--max-depth fraction", ["scan", HARDENED, "--max-depth", "1.5"], 'toolsentry: error: --max-depth: expected a whole number ≥ 0 (got "1.5")'],
@@ -71,6 +81,11 @@ const FLAG_CASES: Case[] = [
     'toolsentry: error: --exclude "../x": exclude patterns must not contain ".." segments',
   ],
   ["empty --config", ["scan", HARDENED, "--config", ""], "toolsentry: error: --config: must not be empty"],
+  [
+    "--json with --sarif",
+    ["scan", HARDENED, "--json", "--sarif"],
+    "toolsentry: error: --json and --sarif can't be used together; pass only one of them",
+  ],
   [
     "missing scan path",
     ["scan", "does-not-exist"],
@@ -106,6 +121,52 @@ describe("CLI flag errors", () => {
   it("valid whole numbers still work", () => {
     expect(run(["scan", HARDENED, "-r", "--max-depth", "0", "--no-save"]).status).toBe(0);
     expect(run(["history", "--limit", "500"]).status).toBe(0);
+  });
+});
+
+/** Commander's usage errors: one line, plain words, and where to see the right usage. */
+const USAGE_CASES: Case[] = [
+  ["unknown option", ["scan", HARDENED, "--bogus"], `toolsentry: error: unknown option '--bogus'. See "toolsentry scan --help".`],
+  [
+    "mistyped option keeps the suggestion",
+    ["scan", HARDENED, "--recursiv"],
+    `toolsentry: error: unknown option '--recursiv' (Did you mean --recursive?). See "toolsentry scan --help".`,
+  ],
+  [
+    "missing option value",
+    ["scan", HARDENED, "--fail-on"],
+    `toolsentry: error: option '--fail-on <severity>' argument missing. See "toolsentry scan --help".`,
+  ],
+  [
+    "too many arguments",
+    ["scan", "a", "b"],
+    `toolsentry: error: too many arguments for 'scan'. Expected 1 argument but got 2: a, b. See "toolsentry scan --help".`,
+  ],
+  ["unknown option on start", ["start", "--bogus"], `toolsentry: error: unknown option '--bogus'. See "toolsentry start --help".`],
+  ["unknown option on doctor", ["doctor", "--bogus"], `toolsentry: error: unknown option '--bogus'. See "toolsentry doctor --help".`],
+  [
+    "argument to start",
+    ["start", "extra"],
+    `toolsentry: error: too many arguments for 'start'. Expected 0 arguments but got 1: extra. See "toolsentry start --help".`,
+  ],
+  ["unknown command", ["frobnicate"], `toolsentry: error: unknown command 'frobnicate'. See "toolsentry --help".`],
+];
+
+describe("usage errors", () => {
+  it.each(USAGE_CASES.map(([name, args, message]) => ({ name, args, message })))("$name", ({ args, message }) => {
+    const res = run(args);
+    expect(res.status, res.stderr).toBe(2);
+    expect(res.stderr.trimEnd()).toBe(message);
+    expect(res.stderr.trimEnd()).not.toContain("\n");
+    expect(res.stdout).toBe("");
+  });
+
+  it("valid commands print no usage error", () => {
+    for (const args of [["scan", HARDENED, "--no-save"], ["doctor"], ["--version"]]) {
+      const res = run(args);
+      expect(res.status, `${args.join(" ")}: ${res.stderr}`).toBe(0);
+      expect(res.stderr).not.toContain("See \"toolsentry");
+    }
   });
 });
 
@@ -159,6 +220,53 @@ describe("policy file errors", () => {
     expect(res.status).toBe(2);
     expect(errorLine(res.stderr)).toMatch(new RegExp(`^toolsentry: error: ${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:3:15: config file is not valid JSON: `));
     expect(res.stderr).not.toContain("SECRET");
+  });
+
+  /** Zod's own wording, which must not reach a policy-file author either. */
+  const ZOD_WORDING = /Invalid (input|option)|expected .* received|NaN/;
+
+  it.each([
+    [
+      "failOn not a severity",
+      '{"failOn": "banana"}',
+      'failOn: must be one of: critical, high, medium, low (got "banana"). For example: "failOn": "high"',
+    ],
+    ["failOn typo", '{"failOn": "hihg"}', 'failOn: must be one of: critical, high, medium, low (got "hihg"). Did you mean "high"?'],
+    ["failOn not a string", '{"failOn": 3}', 'failOn: must be one of: critical, high, medium, low (got "3"). For example: "failOn": "high"'],
+    [
+      "rule severity not a severity",
+      '{"rules": {"MCP-07": {"severity": "bad"}}}',
+      'rules.MCP-07.severity: must be one of: critical, high, medium, low (got "bad"). For example: "severity": "low"',
+    ],
+    ["rule enabled not a boolean", '{"rules": {"MCP-07": {"enabled": "no"}}}', "rules.MCP-07.enabled: must be true or false"],
+    ["exclude not a list", '{"exclude": "tests/**"}', 'exclude: must be a list of glob patterns, for example ["tests/fixtures/**"]'],
+    ["rules not an object", '{"rules": ["MCP-07"]}', 'rules: must be an object of rule IDs, for example {"MCP-07": {"enabled": false}}'],
+    ["file is not an object", '["high"]', 'must contain a JSON object, for example {"failOn": "high"}'],
+  ])("%s: plain message, exit 2", (_name, text, message) => {
+    const path = policy(`value-${_name.replace(/\W+/g, "-")}.json`, text);
+    const res = run(["scan", HARDENED, "--config", path, "--no-save"]);
+    expect(res.status, res.stderr).toBe(2);
+    expect(errorLine(res.stderr)).toBe(`toolsentry: error: ${path}: ${message}`);
+    expect(res.stderr).not.toMatch(ZOD_WORDING);
+  });
+
+  it("severities in the policy file are case-insensitive", () => {
+    const vulnerable = fileURLToPath(new URL("./fixtures/vulnerable", import.meta.url));
+    const failOn = policy("upper.json", '{"failOn": " HIGH ", "rules": {"MCP-07": {"severity": "Low"}}}');
+    expect(run(["scan", HARDENED, "--config", failOn, "--no-save"]).status).toBe(0);
+    expect(run(["scan", vulnerable, "--config", failOn, "--no-save"]).status).toBe(1);
+    expect(parsePolicyConfig({ failOn: "CRITICAL", rules: { "MCP-07": { severity: "LOW" } } }, "p.json")).toEqual({
+      failOn: "critical",
+      rules: { "MCP-07": { severity: "low" } },
+    });
+  });
+
+  it("a missing --config file says what to check", () => {
+    const res = run(["scan", HARDENED, "--config", join(dir, "nope.json"), "--no-save"]);
+    expect(res.status).toBe(2);
+    expect(errorLine(res.stderr)).toBe(
+      `toolsentry: error: ${join(dir, "nope.json")}: config file not found or unreadable; check the path (and --config, if you passed it)`,
+    );
   });
 
   it("an empty policy file reports a position too", () => {
