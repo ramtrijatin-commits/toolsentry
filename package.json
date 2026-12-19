@@ -60,7 +60,7 @@
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
     "drizzle-orm": "1.0.0-rc.6",
-    "hono": "^4.13.23",
+    "hono": "^5.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
