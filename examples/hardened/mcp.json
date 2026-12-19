@@ -1,0 +1,49 @@
+{
+  // JSONC is allowed, as in VS Code / Cursor configs.
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.8.21", "${workspaceFolder}"],
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read the contents of a file inside the allowed workspace directory.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "path": { "type": "string", "description": "Workspace-relative file path" }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "github": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "ghcr.io/github/github-mcp-server@sha256:3f1c2a9b8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a3928170f6e5d4c"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_TOKEN}"
+      }
+    },
+    "fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch==2025.4.7"]
+    },
+    "linear": {
+      "type": "http",
+      "url": "https://mcp.linear.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:linear-token}"
+      }
+    },
+    "local-dev": {
+      "type": "sse",
+      "url": "http://localhost:3001/sse"
+    },
+  }
+}
