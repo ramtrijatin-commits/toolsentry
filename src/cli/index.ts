@@ -17,7 +17,7 @@ import { Command } from "commander";
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { createApp } from "../api/server.js";
-import { ConfigError, getConfig, loadConfig } from "../config.js";
+import { ConfigError, DEFAULT_HOST, DEFAULT_PORT, getConfig, loadConfig } from "../config.js";
 import { blockingErrors, DEFAULT_MAX_DEPTH, discoverFromText, excludePatternSchema, MAX_EXCLUDE_PATTERNS } from "../core/discovery.js";
 import { Engine, type ScanResult } from "../core/engine.js";
 import {
@@ -33,6 +33,7 @@ import { exceedsThreshold, toSarif } from "../core/scorer.js";
 import { createDatabase, type Database } from "../db/index.js";
 import { VERSION } from "../version.js";
 import { renderHistory, renderScan } from "./report.js";
+import { listenErrorMessage, listensLocallyOnly, resolveListenAddress, serverUrl, START_SETTINGS_HELP } from "./start.js";
 
 const EXIT_ERROR = 2;
 
@@ -309,14 +310,28 @@ program
 
 program
   .command("start")
-  .description("start the HTTP API server (reads .env from the working directory)")
-  .action(() => {
+  .description("start the HTTP API server")
+  .option("--port <n>", `port to listen on (default: PORT, else ${DEFAULT_PORT})`)
+  .option("--host <address>", `address to listen on (default: HOST, else ${DEFAULT_HOST})`)
+  .addHelpText("after", START_SETTINGS_HELP)
+  .action((rawOptions: { port?: string; host?: string }) => {
+    const address = resolveListenAddress(rawOptions, getConfig());
+    if ("error" in address) fail(`error: ${address.error}`);
+    const { host, port } = address;
+
     const database = createDatabase();
     const engine = new Engine(database);
     const app = createApp({ engine, database });
 
-    const server = serve({ fetch: app.fetch, port: getConfig().PORT }, (info) => {
-      console.log(`toolsentry API listening on http://localhost:${info.port} (db: ${database.path})`);
+    const server = serve({ fetch: app.fetch, port, hostname: host }, (info) => {
+      console.log(`toolsentry API listening on ${serverUrl(host, info.port)} (db: ${database.path})`);
+      if (!listensLocallyOnly(host)) {
+        console.error(`toolsentry: warning: listening on ${host}, so other machines can reach the API, which has no authentication.`);
+      }
+    });
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      database.close();
+      fail(`error: ${listenErrorMessage(err, host, port)}`);
     });
 
     const shutdown = () => {

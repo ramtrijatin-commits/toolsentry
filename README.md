@@ -159,7 +159,7 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
   --no-save                  Don't record the scan in local history
 
 toolsentry history [-n 20] [--json]   Recent scans from local SQLite
-toolsentry start                      Start the HTTP API
+toolsentry start [--port n] [--host a] Start the HTTP API (see `toolsentry start --help`)
 toolsentry doctor                     Verify config, SQLite, and the engine
 ```
 
@@ -250,7 +250,7 @@ the file given with `--config <path>`:
 ## HTTP API
 
 ```bash
-toolsentry start   # http://localhost:8080
+toolsentry start   # http://127.0.0.1:8080, this machine only
 
 curl localhost:8080/health
 # {"status":"ok","version":"0.1.0"}
@@ -274,17 +274,22 @@ Path scans are confined to `SCAN_ROOT` (default: the server's working directory)
 
 ## Configuration
 
-| Variable | Default | Description |
-|---|---|---|
-| `DATA_DIR` | per-user, see below | Where `app.db` (scan history) lives. Auto-created. |
-| `PORT` | `8080` | HTTP API port |
-| `SCAN_ROOT` | server cwd | Directory that `POST /v1/scan {"path"}` may read |
-| `LOG_LEVEL` | `info` | `debug` · `info` · `warn` · `error` |
+| Variable | Flag (`start`) | Default | Description |
+|---|---|---|---|
+| `PORT` | `--port` | `8080` | HTTP API port (1–65535) |
+| `HOST` | `--host` | `127.0.0.1` | Address the API listens on. `0.0.0.0` accepts connections from other machines (the API has no authentication; `start` prints a warning). The Docker image sets `0.0.0.0`. |
+| `DATA_DIR` | | per-user, see below | Where `app.db` (scan history) lives. Auto-created. |
+| `SCAN_ROOT` | | server cwd | Directory that `POST /v1/scan {"path"}` may read |
+| `LOG_LEVEL` | | `info` | `debug` · `info` · `warn` · `error` (any case) |
+
+Flags beat environment variables. `toolsentry start --help` lists every setting with its default.
 
 `toolsentry start` also reads a `.env` file from the directory it is started in. Variables
 already set in the environment take precedence. `scan`, `history` and `doctor` never read `.env`,
 so a project you scan cannot change where toolsentry writes or how it behaves. An invalid value
-(for example `PORT=abc`) is reported in one line and exits `2`.
+(for example `PORT=abc`) is reported in one line that names the variable but never its value,
+and exits `2`. So does a port that is already in use:
+`error: port 8080 on 127.0.0.1 is already in use. Stop the program using it, or choose another port: --port 8081 or PORT=8081.`
 
 ### Where scan history is stored
 

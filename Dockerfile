@@ -24,6 +24,9 @@ FROM node:26-alpine AS runtime
 ENV NODE_ENV=production
 ENV DATA_DIR=/data
 ENV PORT=8080
+# Inside a container the API must listen on all interfaces to be reachable through
+# a published port; outside Docker, toolsentry start defaults to 127.0.0.1.
+ENV HOST=0.0.0.0
 WORKDIR /app
 
 RUN addgroup -S toolsentry && adduser -S toolsentry -G toolsentry \
