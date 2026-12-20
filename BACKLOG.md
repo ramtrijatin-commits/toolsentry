@@ -144,7 +144,7 @@ the 2026 static attack surface.
   message, and no `node:events` stack in output.
 
 ### TS-47 · Try-it-now examples for npm users
-- **Priority:** P2 · **Status:** in-progress (#30) · **Depends on:** TS-43
+- **Priority:** P2 · **Status:** done (#30) · **Depends on:** TS-43
 - **Rationale:** the vulnerable and hardened samples exist only in the git repo, so someone who
   installs from npm can't see the rules fire without cloning; `--help` has no examples.
 - **Scope:** ship `examples/vulnerable/mcp.json`, `examples/hardened/mcp.json` and
@@ -157,7 +157,7 @@ the 2026 static attack surface.
   the hardened one scores 100.
 
 ### TS-48 · Deterministic bound for the worst-case `--exclude` pattern test
-- **Priority:** P1 · **Status:** ready · **Depends on:** —
+- **Priority:** P1 · **Status:** in-progress (#33) · **Depends on:** —
 - **Rationale:** `tests/exclude.test.ts` › "stays fast with the maximum number of worst-case
   patterns" still checks wall-clock time (`< 4000 ms`). Under heavy load (load average ≈ 20) it
   took 5.3–6.6 s, and the full suite failed while it passed when run alone (evidence: comment on
