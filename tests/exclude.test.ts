@@ -157,12 +157,20 @@ describe("exclude pattern validation", () => {
 
   it("stays fast with the maximum number of worst-case patterns", () => {
     // 32 patterns × 16 segments of alternating wildcards, against 5k deep paths.
+    // Counts matcher steps instead of timing it (same reason as the ReDoS guard
+    // above): the count is identical on every machine and under any CPU load.
+    // 102,354,816 steps today (≈1.1 s on a laptop, ≈93k steps/ms). The budget
+    // allows <8% growth, far below the ≈370 M steps the previous 4 s wall-clock
+    // limit allowed at that rate. Losing the directory cache or the DP in
+    // matchSegments multiplies the count and throws within the budget.
+    const BUDGET = 110_000_000;
     const worst = Array.from({ length: 32 }, (_, i) => excludePatternSchema.parse(`${"*a*/**/".repeat(7)}*a*/z${i}`));
     expect(worst[0]!.split("/")).toHaveLength(16);
-    const excluded = createExcluder("/r", worst);
-    const start = performance.now();
-    for (let i = 0; i < 5_000; i++) excluded(`/r/${"aaaa/".repeat(8)}f${i}.json`);
-    expect(performance.now() - start).toBeLessThan(4_000); // ~1 s locally; headroom for slow CI runners
+    const stats = { steps: 0, budget: BUDGET };
+    const excluded = createExcluder("/r", worst, stats);
+    for (let i = 0; i < 5_000; i++) expect(excluded(`/r/${"aaaa/".repeat(8)}f${i}.json`)).toBe(false);
+    expect(stats.steps).toBeGreaterThan(0); // the counter is wired to the real matcher
+    expect(stats.steps).toBeLessThanOrEqual(BUDGET);
   });
 
   it("Engine and HTTP API reject unsafe patterns", async () => {
