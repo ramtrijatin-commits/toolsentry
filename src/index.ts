@@ -16,6 +16,7 @@ export {
   type Transport,
 } from "./core/discovery.js";
 export { RULES, getRule, runRules, redact, type Finding, type Rule, type Severity } from "./core/rules.js";
+export { OWASP_CATALOG, owaspIds, owaspLabels, type OwaspMapping, type OwaspTaxonomy } from "./core/owasp.js";
 export { score, gradeFor, exceedsThreshold, toSarif, type Grade, type ScoreResult, type SeverityCounts } from "./core/scorer.js";
 export {
   CONFIG_FILENAME,

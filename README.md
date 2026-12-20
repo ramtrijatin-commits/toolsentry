@@ -93,16 +93,18 @@ Or point it at any single file. It also accepts **raw tool definitions**: a `too
 ### 2. Assess
 Eight deterministic rules. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
-| Rule | Severity | What it catches | Mapping |
-|---|---|---|---|
-| **MCP-01** Tool poisoning | Critical | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned) | LLM01, CWE-1427 |
-| **MCP-02** Unauthenticated remote | High | SSE / Streamable-HTTP endpoints with no `Authorization` header, API-key header, or OAuth config | LLM06, CWE-306 |
-| **MCP-03** Cleartext transport | Critical | `http://` / `ws://` to any non-localhost host, including URLs passed to proxies like `mcp-remote` | LLM02, CWE-319 |
-| **MCP-04** Hardcoded secrets | High | AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, and Google keys, JWTs, bearer tokens, private keys, passwords in connection strings, and secret-named env/flags, all in `env`, `args`, `headers`, or URLs. **Values are always redacted in output.** | LLM02, CWE-798 |
-| **MCP-05** Shell / code execution | High | `bash`, `run_command`, `exec`, `eval`-style tools and shell MCP packages with no enum/pattern/allowlist | LLM06, CWE-78 |
-| **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | LLM06, CWE-732 |
-| **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | LLM03, CWE-494 |
-| **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | LLM05, CWE-20 |
+| Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
+|---|---|---|---|---|---|
+| **MCP-01** Tool poisoning | Critical | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned) | MCP03, MCP06 | ASI01, ASI02 | LLM01, CWE-1427 |
+| **MCP-02** Unauthenticated remote | High | SSE / Streamable-HTTP endpoints with no `Authorization` header, API-key header, or OAuth config | MCP07 | ASI03 | LLM06, LLM02, CWE-306 |
+| **MCP-03** Cleartext transport | Critical | `http://` / `ws://` to any non-localhost host, including URLs passed to proxies like `mcp-remote` | MCP01, MCP07 | ASI03 | LLM02, CWE-319 |
+| **MCP-04** Hardcoded secrets | High | AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, and Google keys, JWTs, bearer tokens, private keys, passwords in connection strings, and secret-named env/flags, all in `env`, `args`, `headers`, or URLs. **Values are always redacted in output.** | MCP01 | ASI03 | LLM02, CWE-798 |
+| **MCP-05** Shell / code execution | High | `bash`, `run_command`, `exec`, `eval`-style tools and shell MCP packages with no enum/pattern/allowlist | MCP05 | ASI05, ASI02 | LLM06, LLM05, CWE-78 |
+| **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | MCP02 | ASI02, ASI03 | LLM06, LLM02, CWE-732 |
+| **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | MCP04 | ASI04 | LLM03, CWE-494 |
+| **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
+
+Every rule maps to the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) (ASI01–ASI10), and where they fit to the [OWASP MCP Top 10](https://owasp.org/www-project-mcp-top-10/) (still in beta; IDs are `MCPxx:2025`) and the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/). The IDs ship as SARIF `properties.tags` on each rule, so GitHub code scanning can filter by them, and as `rule.owasp` (`{ mcp?, asi, llm? }`) in the library API; the catalogue lives in `src/core/owasp.ts`.
 
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
