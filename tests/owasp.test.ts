@@ -84,8 +84,8 @@ describe("SARIF reportingDescriptor OWASP metadata", () => {
   const sarif = toSarif(runRules(discover(join(FIXTURES, "vulnerable"))), { baseDir: FIXTURES });
   const descriptors = sarif.runs[0]!.tool.driver.rules;
 
-  it("has one descriptor per rule", () => {
-    expect(descriptors.map((d) => d.id)).toEqual(RULES.map((r) => r.id));
+  it("has one descriptor per rule, plus the POLICY-01 audit rule (TS-03)", () => {
+    expect(descriptors.map((d) => d.id)).toEqual([...RULES.map((r) => r.id), "POLICY-01"]);
   });
 
   it.each(RULES.map((rule) => [rule.id, rule] as const))("%s descriptor carries every mapped OWASP ID as a tag", (id, rule) => {

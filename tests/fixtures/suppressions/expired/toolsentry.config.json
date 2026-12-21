@@ -1,0 +1,5 @@
+{
+  "suppressions": [
+    { "rule": "MCP-07", "server": "local", "reason": "temporary: waiting for a pinned release", "until": "2020-01-31" }
+  ]
+}

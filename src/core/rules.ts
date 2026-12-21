@@ -28,6 +28,9 @@ export interface Finding {
   /** File the offending server/tool was declared in, or `"inline"`. */
   readonly source: string;
   readonly line?: number;
+  /** Covered by a policy suppression: reported, but not scored or gated. */
+  readonly suppressed?: true;
+  readonly suppression?: { readonly reason: string; readonly until?: string };
 }
 
 interface Draft {

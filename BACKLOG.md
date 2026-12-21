@@ -173,7 +173,7 @@ the 2026 static attack surface.
   pass on a loaded machine.
 
 ### TS-03 · Suppressions with justification and expiry
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-02
+- **Priority:** P0 · **Status:** in-progress (#34) · **Depends on:** TS-02
 - **Rationale:** noisy scanners get removed from CI; suppressions must be auditable, not silent.
 - **Scope:** `suppressions[]` in the config: `{ rule, path?, server?, tool?, reason (required, ≥10 chars), until? (ISO date) }`.
   Suppressed findings excluded from score and `--fail-on`, kept in JSON (`suppressed: true`) and in
@@ -185,7 +185,7 @@ the 2026 static attack surface.
   expiry tested with an injected clock; a suppression matching nothing is reported as unused (Low).
 
 ### TS-04 · OWASP mapping on every rule (MCP Top 10, Agentic ASI01–ASI10, LLM Top 10)
-- **Priority:** P0 · **Status:** in-progress (#35)
+- **Priority:** P0 · **Status:** done (#35)
 - **Rationale:** reviewers and buyers now speak OWASP Agentic/MCP; also the data source for v1.0 compliance packs.
 - **Scope:** `owasp: { mcp?: string[]; asi: string[]; llm?: string[] }` on `Rule`; SARIF
   `properties.tags` + `helpUri` per rule; README rule table column. OWASP MCP Top 10 is beta — IDs

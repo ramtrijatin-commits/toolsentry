@@ -6,7 +6,8 @@
  *   {
  *     "exclude": ["tests/fixtures/**"],
  *     "failOn": "high",
- *     "rules": { "MCP-08": { "enabled": false }, "MCP-07": { "severity": "low" } }
+ *     "rules": { "MCP-08": { "enabled": false }, "MCP-07": { "severity": "low" } },
+ *     "suppressions": [{ "rule": "MCP-07", "server": "local", "reason": "pinned by lockfile", "until": "2027-03-31" }]
  *   }
  *
  * Precedence: CLI flags > config file > built-in defaults. Unknown keys and
@@ -19,6 +20,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { excludePatternSchema, locateJsonSyntaxError, MAX_EXCLUDE_PATTERNS } from "./discovery.js";
+import type { Suppression } from "./suppressions.js";
 import { RULES, SEVERITY_RANK, severitySchema, type Finding, type Rule, type Severity } from "./rules.js";
 
 export const CONFIG_FILENAME = "toolsentry.config.json";
@@ -59,8 +61,49 @@ export const ruleOverrideSchema = z
   .strict();
 export type RuleOverride = z.infer<typeof ruleOverrideSchema>;
 
-const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
 const knownRuleIds = new Set(RULES.map((rule) => rule.id));
+
+export const MAX_SUPPRESSIONS = 200;
+
+/** A real calendar date written as `YYYY-MM-DD`. */
+const isoDateSchema = z
+  .string({ error: 'must be a date written as "YYYY-MM-DD", for example "2027-03-31"' })
+  .refine((value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, { error: (issue) => `must be a date written as "YYYY-MM-DD", for example "2027-03-31" (got ${quoteInput(issue.input)})` });
+
+/** Control and bidi-override characters could rewrite or disguise terminal output when a reason or name is printed. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+const noControlChars = (value: string) => !CONTROL_CHARS.test(value);
+const CONTROL_MESSAGE = "must not contain control characters (such as newlines or escape codes)";
+
+const nameSchema = z
+  .string({ error: "must be a string" })
+  .min(1, "must not be empty")
+  .max(200, "is too long (max 200 characters)")
+  .refine(noControlChars, CONTROL_MESSAGE);
+
+export const suppressionSchema = z
+  .object({
+    rule: z.string({ error: "must be a rule ID, for example \"MCP-07\"" }).max(64).refine((id) => knownRuleIds.has(id), {
+      error: (issue) => `unknown rule ${quoteInput(issue.input)} (known: ${[...knownRuleIds].join(", ")})`,
+    }),
+    path: excludePatternSchema.optional(),
+    server: nameSchema.optional(),
+    tool: nameSchema.optional(),
+    reason: z
+      .string({ error: "is required: say why this finding is accepted (at least 10 characters)" })
+      .trim()
+      .min(10, "must say why this finding is accepted (at least 10 characters)")
+      .max(500, "is too long (max 500 characters)")
+      .refine(noControlChars, CONTROL_MESSAGE),
+    until: isoDateSchema.optional(),
+  }, { error: 'must be an object such as {"rule": "MCP-07", "reason": "..."}' })
+  .strict();
+
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
 
 export const policyConfigSchema = z
   .object({
@@ -97,6 +140,10 @@ export const policyConfigSchema = z
         }
       })
       .optional(),
+    suppressions: z
+      .array(suppressionSchema, { error: 'must be a list of suppressions, for example [{"rule": "MCP-07", "reason": "..."}]' })
+      .max(MAX_SUPPRESSIONS, `must have at most ${MAX_SUPPRESSIONS} entries`)
+      .optional(),
   }, { error: 'must contain a JSON object, for example {"failOn": "high"}' })
   .strict();
 export type PolicyConfig = z.infer<typeof policyConfigSchema>;
@@ -111,8 +158,9 @@ export interface LoadedPolicyConfig {
 }
 
 /** Keys each object in the file accepts, by its location; used to suggest a fix for a typo. */
-const TOP_LEVEL_KEYS = ["$schema", "exclude", "failOn", "rules"] as const;
+const TOP_LEVEL_KEYS = ["$schema", "exclude", "failOn", "rules", "suppressions"] as const;
 const RULE_OVERRIDE_KEYS = ["enabled", "severity"] as const;
+const SUPPRESSION_KEYS = ["rule", "path", "server", "tool", "reason", "until"] as const;
 /** Longer keys are not worth comparing: no real key is near them. */
 const MAX_SUGGEST_LENGTH = 64;
 /** A file full of junk keys gets a short message, not one line per key. */
@@ -161,7 +209,15 @@ export function nearestKey(key: string, known: readonly string[]): string | unde
 
 function describeUnknownKeys(issue: z.core.$ZodIssue): string | undefined {
   if (issue.code !== "unrecognized_keys") return undefined;
-  const known = issue.path.length === 0 ? TOP_LEVEL_KEYS : issue.path[0] === "rules" ? RULE_OVERRIDE_KEYS : undefined;
+  const section = issue.path[0];
+  const known =
+    issue.path.length === 0
+      ? TOP_LEVEL_KEYS
+      : section === "rules"
+        ? RULE_OVERRIDE_KEYS
+        : section === "suppressions"
+          ? SUPPRESSION_KEYS
+          : undefined;
   if (!known) return undefined;
   const shownKeys = issue.keys.slice(0, MAX_REPORTED_KEYS).map((key) => {
       const shown = JSON.stringify(key.length > MAX_SUGGEST_LENGTH ? `${key.slice(0, MAX_SUGGEST_LENGTH)}...` : key);
@@ -284,6 +340,7 @@ export interface EffectivePolicy {
   readonly exclude?: readonly string[];
   readonly failOn?: Severity;
   readonly rules: Readonly<Record<string, RuleOverride>>;
+  readonly suppressions: readonly Suppression[];
 }
 
 /**
@@ -297,6 +354,7 @@ export function resolvePolicy(file: PolicyConfig | undefined, cli: PolicyCliOver
     ...(exclude !== undefined ? { exclude } : {}),
     ...(failOn !== undefined ? { failOn } : {}),
     rules: file?.rules ?? {},
+    suppressions: file?.suppressions ?? [],
   };
 }
 
@@ -334,4 +392,13 @@ export function policyWarnings(
     }
   }
   return warnings;
+}
+
+/** Warnings for suppressions that hide findings of a Critical rule: worth a second look in review. */
+export function suppressionWarnings(suppressions: readonly Suppression[], rules: readonly Rule[] = RULES): string[] {
+  const critical = new Map(rules.filter((rule) => rule.severity === "critical").map((rule) => [rule.id, rule]));
+  return suppressions.flatMap((s, index) => {
+    const rule = critical.get(s.rule);
+    return rule ? [`policy suppresses Critical rule ${rule.id} (${rule.title}) in suppressions[${index}]`] : [];
+  });
 }
