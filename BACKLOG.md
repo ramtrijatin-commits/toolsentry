@@ -262,7 +262,7 @@ the 2026 static attack surface.
   *same* server does not fire; patterns pass the ReDoS test (100 KB adversarial input < 50 ms).
 
 ### TS-08 · Wildcard binding & browser-origin exposure (MCP-09, High)
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** in-progress (#42) · **Depends on:** TS-04
 - **Rationale:** threat 3 — local HTTP/SSE servers bound to `0.0.0.0` (or without Origin validation)
   are reachable from the LAN and via DNS rebinding from any website the user visits.
 - **Scope:** flag config URLs with host `0.0.0.0`/`[::]`; server args/env setting host/bind to
