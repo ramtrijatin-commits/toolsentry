@@ -195,7 +195,7 @@ the 2026 static attack surface.
   against the 2.1.0 schema shape already tested; tags appear on each `reportingDescriptor`.
 
 ### TS-05 · Reusable GitHub Action (`action.yml`, composite)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-02
+- **Priority:** P1 · **Status:** in-progress (#37) · **Depends on:** TS-02
 - **Rationale:** one-line adoption is what makes a CI tool sticky.
 - **Scope:** root `action.yml` composite action: inputs `path`, `config`, `fail-on`, `sarif-upload`;
   runs the pinned npm version; writes SARIF; documents least-privilege `permissions`. Uses
