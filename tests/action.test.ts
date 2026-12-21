@@ -182,16 +182,16 @@ describe.skipIf(process.platform === "win32")("action.yml scripts", () => {
     expect(scan({ INPUT_FAIL_ON: "high" }, workspace).outputs["exit-code"]).toBe("2");
   });
 
-  it("input text is never run as shell code or read as a CLI option", () => {
-    const evil = `$(touch pwned); \`touch pwned\` "; touch pwned #`;
-    for (const env of [{ INPUT_PATH: evil }, { INPUT_CONFIG: evil }, { INPUT_FAIL_ON: evil }]) {
-      expect(scan(env, workspace).outputs["exit-code"]).toBe("2");
-    }
+  // One test per input: each starts the CLI, and six starts in one test can exceed the timeout on a busy machine.
+  const evil = `$(touch pwned); \`touch pwned\` "; touch pwned #`;
+  it.each(["INPUT_PATH", "INPUT_CONFIG", "INPUT_FAIL_ON"])("%s text is never run as shell code", (name) => {
+    expect(scan({ [name]: evil }, workspace).outputs["exit-code"]).toBe("2");
     expect(existsSync(join(workspace, "pwned"))).toBe(false);
-    // `--help` as a path would exit 0 and pass the gate if it were parsed as an option.
-    for (const env of [{ INPUT_PATH: "--help" }, { INPUT_CONFIG: "--help" }, { INPUT_FAIL_ON: "--help" }]) {
-      expect(scan(env, workspace).outputs["exit-code"]).toBe("2");
-    }
+  });
+
+  // `--help` as a path would exit 0 and pass the gate if it were parsed as an option.
+  it.each(["INPUT_PATH", "INPUT_CONFIG", "INPUT_FAIL_ON"])("%s text is never read as a CLI option", (name) => {
+    expect(scan({ [name]: "--help" }, workspace).outputs["exit-code"]).toBe("2");
   });
 
   it("rejects a sarif-upload value other than true or false before scanning", () => {
