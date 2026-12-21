@@ -53,6 +53,10 @@
         }
       ]
     },
+    "jira": {
+      "command": "uvx",
+      "args": ["mcp-atlassian==0.23.0"]
+    },
     "postgres": {
       "command": "npx",
       "args": [

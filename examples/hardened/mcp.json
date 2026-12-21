@@ -3,7 +3,7 @@
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.8.21", "${workspaceFolder}"],
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "${workspaceFolder}"],
       "tools": [
         {
           "name": "read_file",
@@ -32,7 +32,7 @@
     },
     "fetch": {
       "command": "uvx",
-      "args": ["mcp-server-fetch==2025.4.7"]
+      "args": ["mcp-server-fetch==2026.12.18"]
     },
     "linear": {
       "type": "http",

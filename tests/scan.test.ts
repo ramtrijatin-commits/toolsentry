@@ -73,7 +73,7 @@ describe("discovery", () => {
 
   it("accepts a single config file path", () => {
     const inv = discover(join(VULNERABLE, "mcp.json"));
-    expect(inv.servers).toHaveLength(6);
+    expect(inv.servers).toHaveLength(7);
     const notes = inv.servers.find((s) => s.name === "notes")!;
     expect(notes.tools.map((t) => t.name)).toEqual(["add_note", "list_notes"]);
     expect(notes.line).toBe(3);
@@ -149,7 +149,7 @@ describe("discovery", () => {
   it("finds every fixture recursively", () => {
     const inv = discover(fixture(), { recursive: true });
     expect(inv.sources).toHaveLength(5); // + tests/fixtures/suppressions/{active,expired}
-    expect(inv.servers).toHaveLength(14);
+    expect(inv.servers).toHaveLength(15);
   });
 
   it("throws on a missing path", () => {
@@ -307,7 +307,7 @@ describe("MCP-05 shell / code execution", () => {
 });
 
 describe("MCP-06 broad filesystem access", () => {
-  const fs = (path: string) => server({ command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2025.8.21", path] });
+  const fs = (path: string) => server({ command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", path] });
 
   it.each(["/", "~", "~/", "$HOME", "${HOME}", "/Users/alice", "/home/bob/", "C:\\", "%USERPROFILE%"])("flags %s", (path) => {
     expect(ruleIds(fs(path))).toEqual(["MCP-06"]);
@@ -320,9 +320,10 @@ describe("MCP-06 broad filesystem access", () => {
   it("flags docker bind mounts of / or $HOME", () => {
     const docker = (mount: string) =>
       server({ command: "docker", args: ["run", "-i", "--rm", "-v", mount, "mcp/filesystem:1.0.0", "/projects"] });
-    expect(ruleIds(docker("/:/projects"))).toEqual(["MCP-06"]);
-    expect(ruleIds(docker("$HOME:/projects:ro"))).toEqual(["MCP-06"]);
-    expect(ruleIds(docker("/Users/alice/app:/projects"))).toEqual([]);
+    // `mcp/filesystem` tags do not state the package version, so MCP-14 fires on every row.
+    expect(ruleIds(docker("/:/projects"))).toEqual(["MCP-06", "MCP-14"]);
+    expect(ruleIds(docker("$HOME:/projects:ro"))).toEqual(["MCP-06", "MCP-14"]);
+    expect(ruleIds(docker("/Users/alice/app:/projects"))).toEqual(["MCP-14"]);
   });
 });
 
@@ -460,7 +461,7 @@ describe("engine.scan", () => {
   it("catches every planted issue in the vulnerable fixture", async () => {
     const result = await new Engine(database).scan(VULNERABLE);
     const ids = new Set(result.findings.map((f) => f.ruleId));
-    for (const id of ["MCP-01", "MCP-02", "MCP-03", "MCP-04", "MCP-05", "MCP-06", "MCP-07", "MCP-08"]) {
+    for (const id of ["MCP-01", "MCP-02", "MCP-03", "MCP-04", "MCP-05", "MCP-06", "MCP-07", "MCP-08", "MCP-13", "MCP-14"]) {
       expect(ids, id).toContain(id);
     }
     const bySrv = (rule: string) => result.findings.filter((f) => f.ruleId === rule).map((f) => f.serverName).sort();
@@ -468,7 +469,9 @@ describe("engine.scan", () => {
     expect(bySrv("MCP-04")).toEqual(["aws-kb", "aws-kb", "postgres"]);
     expect(bySrv("MCP-06")).toEqual(["filesystem"]);
     expect(bySrv("MCP-07")).toEqual(["aws-kb", "filesystem", "notes", "postgres", "shell"]);
-    expect(result).toMatchObject({ score: 0, grade: "F", counts: { critical: 2, high: 5, medium: 6, low: 1 } });
+    expect(bySrv("MCP-13")).toEqual(["jira"]);
+    expect(bySrv("MCP-14")).toEqual(["filesystem"]);
+    expect(result).toMatchObject({ score: 0, grade: "F", counts: { critical: 3, high: 5, medium: 6, low: 2 } });
     expect(result.findings[0]?.severity).toBe("critical");
   });
 
@@ -502,7 +505,7 @@ describe("engine.scan", () => {
 
     const history = await engine.listScans();
     expect(history.map((s) => s.id)).toEqual([second.id, first.id]);
-    expect(history[1]).toMatchObject({ score: 0, grade: "F", counts: { critical: 2, high: 5, medium: 6, low: 1 } });
+    expect(history[1]).toMatchObject({ score: 0, grade: "F", counts: { critical: 3, high: 5, medium: 6, low: 2 } });
 
     const stored = await engine.getFindings(first.id!);
     expect(stored).toHaveLength(first.findings.length);
@@ -660,7 +663,7 @@ describe("toolsentry CLI", () => {
     expect(cli(["history", "--json"]).stdout.trim()).toBe("[]"); // empty scan not recorded
     const recursive = cli(["scan", fixture(), "-r", "--fail-on", "high"]);
     expect(recursive.status).toBe(1);
-    expect(recursive.stdout).toMatch(/5 sources · 14 servers/);
+    expect(recursive.stdout).toMatch(/5 sources · 15 servers/);
   });
 
   it("quotes paths with spaces in the --recursive tip", () => {
