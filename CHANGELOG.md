@@ -14,6 +14,10 @@ changes; they are called out under **Changed** or **Removed**.
   `--fail-on` but stay in human output, JSON (`suppressed: true`) and SARIF
   (`suppressions[].justification`). Expired or unused suppressions are reported as a new Low
   rule, **POLICY-01**.
+- **Reusable GitHub Action (TS-05).** `uses: ramtrijatin-commits/toolsentry@<ref>` scans the
+  checkout, prints the findings, uploads SARIF to code scanning and fails the job at `fail-on`.
+  Inputs: `path`, `config`, `fail-on`, `sarif-upload`. It runs an exact npm version installed
+  outside the workspace, and pins the actions it uses to commit SHAs.
 - **`start --port` and `start --host`**, and a `HOST` variable. Flags beat `PORT` / `HOST`.
   `start --help` now lists every setting (`PORT`, `HOST`, `DATA_DIR`, `SCAN_ROOT`, `LOG_LEVEL`)
   with its default (TS-46).
