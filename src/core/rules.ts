@@ -9,6 +9,7 @@
  */
 import { basename } from "node:path";
 import { z } from "zod";
+import { ADVISORIES_AS_OF, checkAdvisories, type Advisory } from "./advisories.js";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
 import type { OwaspMapping } from "./owasp.js";
 
@@ -37,6 +38,8 @@ interface Draft {
   detail: string;
   title?: string;
   tool?: ToolDefinition;
+  /** Overrides the rule's severity for this finding. */
+  severity?: Severity;
 }
 
 export interface Rule {
@@ -342,7 +345,7 @@ const hardcodedSecrets: Rule = {
 };
 
 // ==========================================================================
-// Package helpers (MCP-05, MCP-06, MCP-07)
+// Package helpers (MCP-05, MCP-06, MCP-07, MCP-13, MCP-14)
 // ==========================================================================
 
 export interface PackageRef {
@@ -685,6 +688,68 @@ const missingSchema: Rule = {
 };
 
 // ==========================================================================
+// MCP-13 Known-vulnerable MCP server version / MCP-14 version can't be checked
+// ==========================================================================
+
+const MAX_CITED = 3;
+
+function cite(advisory: Advisory): string {
+  return `${advisory.cve ? `${advisory.cve} / ` : ""}${advisory.ghsa} (${advisory.severity}, fixed in ${advisory.fixed}, ${advisory.url})`;
+}
+
+const knownVulnerable: Rule = {
+  id: "MCP-13",
+  severity: "high",
+  title: "Known-vulnerable MCP server version",
+  description:
+    `The server is pinned to a version with published security advisories. toolsentry checks a table shipped with this release (checked ${ADVISORIES_AS_OF}), offline. No finding means only that there is no known advisory in toolsentry's table as of ${ADVISORIES_AS_OF}, not that the version is safe.`,
+  remediation: "Upgrade to the version named in the finding or a later one, and read the linked advisories for impact and workarounds.",
+  owasp: { mcp: ["MCP04:2025"], asi: ["ASI04"], llm: ["LLM03:2025"] },
+  cwe: "CWE-1395",
+  check(server) {
+    const pkg = extractPackage(server.command, server.args);
+    const result = pkg && checkAdvisories(pkg);
+    if (result?.status !== "affected") return [];
+    const { advisories, version, upgradeTo } = result;
+    const more = advisories.length - MAX_CITED;
+    // The npm reference servers went from date versions (2026.8.31) back to semver (1.0.0+).
+    const major = Number.parseInt(version.replace(/^v/i, ""), 10);
+    const renumbered = major >= 2025 && Number.parseInt(upgradeTo, 10) < 2025;
+    return [
+      {
+        severity: advisories[0]!.severity,
+        detail:
+          `\`${result.package}\` ${version} has ${advisories.length} known ${advisories.length === 1 ? "advisory" : "advisories"}: ` +
+          `${advisories.slice(0, MAX_CITED).map(cite).join("; ")}${more > 0 ? `; and ${more} more` : ""}. ` +
+          `Upgrade to ${upgradeTo} or later${renumbered ? ` (newer than ${version}: the project moved from date versions to semantic versions)` : ""}.`,
+      },
+    ];
+  },
+};
+
+const unverifiableVersion: Rule = {
+  id: "MCP-14",
+  severity: "low",
+  title: "Cannot verify version of an MCP server with known advisories",
+  description:
+    "The server has published security advisories, but the config doesn't state an exact version, so toolsentry can't tell whether the version that runs is affected.",
+  remediation:
+    "Pin an exact version that has the fixes (`npx -y pkg@1.2.3`, `uvx pkg==1.2.3`). For images, keep the version tag next to the digest (`image:1.2.3@sha256:…`) where the publisher tags versions.",
+  owasp: { mcp: ["MCP04:2025"], asi: ["ASI04"], llm: ["LLM03:2025"] },
+  cwe: "CWE-1395",
+  check(server) {
+    const pkg = extractPackage(server.command, server.args);
+    const result = pkg && checkAdvisories(pkg);
+    if (!pkg || result?.status !== "unverified") return [];
+    return [
+      {
+        detail: `Cannot verify version: \`${pkg.runner}\` launches \`${result.package}\` without stating an exact version, and that server has known advisories in toolsentry's table as of ${ADVISORIES_AS_OF}.`,
+      },
+    ];
+  },
+};
+
+// ==========================================================================
 // Runner
 // ==========================================================================
 
@@ -697,6 +762,8 @@ export const RULES: readonly Rule[] = [
   broadFilesystem,
   unpinnedPackage,
   missingSchema,
+  knownVulnerable,
+  unverifiableVersion,
 ];
 
 export function getRule(id: string): Rule | undefined {
@@ -712,7 +779,7 @@ export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] 
         const line = draft.tool?.line ?? server.line;
         findings.push({
           ruleId: rule.id,
-          severity: rule.severity,
+          severity: draft.severity ?? rule.severity,
           serverName: server.name,
           ...(draft.tool ? { toolName: draft.tool.name } : {}),
           title: draft.title ?? rule.title,

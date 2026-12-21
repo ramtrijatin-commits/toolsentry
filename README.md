@@ -5,18 +5,19 @@
 
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
+`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against ten deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
 Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `toolsentry` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
 ```
 $ toolsentry scan .
 
-toolsentry › .  1 source · 6 servers · 3 tools
+toolsentry › .  1 source · 7 servers · 3 tools
 
   SEVERITY   RULE      SERVER      FINDING
   CRITICAL   MCP-01    notes       Tool poisoning in `add_note`
   CRITICAL   MCP-03    analytics   Cleartext HTTP transport
+  CRITICAL   MCP-13    jira        Known-vulnerable MCP server version
   HIGH       MCP-02    analytics   Unauthenticated remote transport
   HIGH       MCP-04    aws-kb      Hardcoded secret in config
   HIGH       MCP-05    shell       Unrestricted execution tool `run_command`
@@ -24,7 +25,7 @@ toolsentry › .  1 source · 6 servers · 3 tools
   MEDIUM     MCP-07    filesystem  Unpinned package execution
   LOW        MCP-08    notes       Tool `list_notes` lacks description/schema
   …
-Score  0/100  F     2 critical  · 5 high · 6 medium · 1 low
+Score  0/100  F     3 critical  · 5 high · 6 medium · 2 low
 ```
 
 ---
@@ -47,7 +48,7 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips all eight rules, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips all ten rules, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
@@ -91,7 +92,7 @@ Point `toolsentry` at a directory and it checks every well-known location:
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Eight deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Ten deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
@@ -103,7 +104,17 @@ Eight deterministic detection rules, plus one policy rule (POLICY-01) that audit
 | **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | MCP02 | ASI02, ASI03 | LLM06, LLM02, CWE-732 |
 | **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | MCP04 | ASI04 | LLM03, CWE-494 |
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
+| **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
+| **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
+
+**About MCP-13 and MCP-14.** The advisory table ships with toolsentry (`src/core/advisories.ts`) and is never
+fetched at scan time, so it is as current as your toolsentry version; it was last checked on 2026-12-21.
+It covers `mcp-atlassian`, `mcp-server-git`, `mcp-server-fetch` and
+`@modelcontextprotocol/server-filesystem`, `-everything` and `-memory`. No finding means *no known
+advisory in toolsentry's table as of that date*, not that a version is safe. Versions are read from
+`npx`/`uvx`-style launches and from `ghcr.io/sooperset/mcp-atlassian:x.y.z`; the tags of Docker's
+`mcp/*` images don't state the package version, so those report MCP-14.
 
 Every detection rule maps to the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) (ASI01–ASI10), and where they fit to the [OWASP MCP Top 10](https://owasp.org/www-project-mcp-top-10/) (still in beta; IDs are `MCPxx:2025`) and the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/). The IDs ship as SARIF `properties.tags` on each rule, so GitHub code scanning can filter by them, and as `rule.owasp` (`{ mcp?, asi, llm? }`) in the library API; the catalogue lives in `src/core/owasp.ts`. POLICY-01 audits the policy file rather than an agent risk, so it maps only to MCP08 (Lack of Audit and Telemetry).
 

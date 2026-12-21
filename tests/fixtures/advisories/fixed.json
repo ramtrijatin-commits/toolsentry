@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "atlassian": { "command": "uvx", "args": ["mcp-atlassian==0.24.9"] },
+    "atlassian-later": { "command": "uvx", "args": ["mcp-atlassian==0.24.10"] },
+    "atlassian-image": { "command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/sooperset/mcp-atlassian:0.24.9"] },
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "./src"] },
+    "git": { "command": "uvx", "args": ["mcp-server-git==2026.12.18"] },
+    "not-in-table": { "command": "npx", "args": ["-y", "@example/mcp-atlassian@0.23.0"] },
+    "local": { "command": "npx", "args": ["./mcp-server-git"] }
+  }
+}
