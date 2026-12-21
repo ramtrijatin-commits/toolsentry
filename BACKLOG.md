@@ -212,7 +212,7 @@ the 2026 static attack surface.
 - **Acceptance criteria:** CI green on `main`; a PR adding a hardcoded key to a root `mcp.json` fails CI.
 
 ### TS-49 · Known-vulnerable MCP server versions (offline advisory table)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** in-progress (#38) · **Depends on:** TS-04
 - **Origin:** amendment 2026-12-17 (Muse, issue #31): post-v0.1.0 priority, after the proof
   scan (TS-06). Promotes the "Known-vulnerable MCP packages" idea from *Proposed*.
 - **Rationale:** popular MCP servers ship security fixes often (dozens of advisories in December
