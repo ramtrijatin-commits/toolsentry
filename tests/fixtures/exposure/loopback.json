@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "url-v4": { "url": "http://127.0.0.1:3000/mcp", "headers": { "Authorization": "Bearer ${env:MCP_TOKEN}" } },
+    "url-v6": { "url": "http://[::1]:3000/mcp", "headers": { "Authorization": "Bearer ${env:MCP_TOKEN}" } },
+    "url-name-no-auth": { "url": "http://localhost:3000/mcp" },
+    "host-flag": { "command": "node", "args": ["server.js", "--host", "127.0.0.1"] },
+    "bind-flag": { "command": "python", "args": ["-m", "my_server", "--bind=[::1]:8000"] },
+    "host-env": { "command": "node", "args": ["server.js"], "env": { "HOST": "localhost" } },
+    "docker-port": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-p", "127.0.0.1:8080:8080", "-e", "HOST=0.0.0.0", "ghcr.io/example/mcp:1.2.3"]
+    }
+  }
+}
