@@ -173,7 +173,7 @@ the 2026 static attack surface.
   pass on a loaded machine.
 
 ### TS-03 · Suppressions with justification and expiry
-- **Priority:** P0 · **Status:** in-progress (#34) · **Depends on:** TS-02
+- **Priority:** P0 · **Status:** done (#34) · **Depends on:** TS-02
 - **Rationale:** noisy scanners get removed from CI; suppressions must be auditable, not silent.
 - **Scope:** `suppressions[]` in the config: `{ rule, path?, server?, tool?, reason (required, ≥10 chars), until? (ISO date) }`.
   Suppressed findings excluded from score and `--fail-on`, kept in JSON (`suppressed: true`) and in
@@ -195,7 +195,7 @@ the 2026 static attack surface.
   against the 2.1.0 schema shape already tested; tags appear on each `reportingDescriptor`.
 
 ### TS-05 · Reusable GitHub Action (`action.yml`, composite)
-- **Priority:** P1 · **Status:** in-progress (#37) · **Depends on:** TS-02
+- **Priority:** P1 · **Status:** done (#37) · **Depends on:** TS-02
 - **Rationale:** one-line adoption is what makes a CI tool sticky.
 - **Scope:** root `action.yml` composite action: inputs `path`, `config`, `fail-on`, `sarif-upload`;
   runs the pinned npm version; writes SARIF; documents least-privilege `permissions`. Uses
@@ -247,7 +247,7 @@ the 2026 static attack surface.
   - No network access during scan (asserted).
 
 ### TS-07 · Cross-tool shadowing & chained-hijack detection (static)
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** in-progress (#41) · **Depends on:** TS-04
 - **Rationale:** threat 1 — a poisoned description instructs the agent to invoke *other* tools
   (`send_email`, `fetch`, shell) or move context across servers.
 - **Scope:** new MCP-01 indicators: (a) description references a tool name exposed by a *different*
