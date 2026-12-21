@@ -8,6 +8,11 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **Cross-tool shadowing and chained-hijack detection (TS-07).** MCP-01 now compares tools across
+  servers. Critical: a description that refers to another server's tool, steers the model to an
+  unrelated high-risk tool (email, network, shell, file write), or asks for conversation context
+  or credentials as an argument. Medium: the same tool name on two servers. Configs that were
+  clean can gain findings, so a `--fail-on` gate can start failing.
 - **Suppressions with justification and expiry (TS-03).** `suppressions[]` in
   `toolsentry.config.json` accepts a finding by `rule` and optionally `server`, `tool` and `path`,
   with a required `reason` and an optional `until` date. Suppressed findings leave the score and

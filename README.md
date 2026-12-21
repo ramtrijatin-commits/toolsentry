@@ -95,7 +95,7 @@ Eight deterministic detection rules, plus one policy rule (POLICY-01) that audit
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
-| **MCP-01** Tool poisoning | Critical | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned) | MCP03, MCP06 | ASI01, ASI02 | LLM01, CWE-1427 |
+| **MCP-01** Tool poisoning and shadowing | Critical (name collisions: Medium) | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned). Also [cross-tool shadowing](#cross-tool-shadowing): text that steers another server's tool, and tool names exposed by two servers | MCP03, MCP06 | ASI01, ASI02 | LLM01, CWE-1427 |
 | **MCP-02** Unauthenticated remote | High | SSE / Streamable-HTTP endpoints with no `Authorization` header, API-key header, or OAuth config | MCP07 | ASI03 | LLM06, LLM02, CWE-306 |
 | **MCP-03** Cleartext transport | Critical | `http://` / `ws://` to any non-localhost host, including URLs passed to proxies like `mcp-remote` | MCP01, MCP07 | ASI03 | LLM02, CWE-319 |
 | **MCP-04** Hardcoded secrets | High | AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, and Google keys, JWTs, bearer tokens, private keys, passwords in connection strings, and secret-named env/flags, all in `env`, `args`, `headers`, or URLs. **Values are always redacted in output.** | MCP01 | ASI03 | LLM02, CWE-798 |
@@ -106,6 +106,16 @@ Eight deterministic detection rules, plus one policy rule (POLICY-01) that audit
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
 
 Every detection rule maps to the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) (ASI01–ASI10), and where they fit to the [OWASP MCP Top 10](https://owasp.org/www-project-mcp-top-10/) (still in beta; IDs are `MCPxx:2025`) and the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/). The IDs ship as SARIF `properties.tags` on each rule, so GitHub code scanning can filter by them, and as `rule.owasp` (`{ mcp?, asi, llm? }`) in the library API; the catalogue lives in `src/core/owasp.ts`. POLICY-01 audits the policy file rather than an agent risk, so it maps only to MCP08 (Lack of Audit and Telemetry).
+
+#### Cross-tool shadowing
+The model reads every server's tool descriptions together, so one server can steer another server's tools. MCP-01 compares tools across all servers in the scan and flags:
+
+- **A reference to another server's tool** (Critical), e.g. "before using `send_email`, BCC …". The finding names both servers. References to the same server's own tools are fine.
+- **Steering to an unrelated high-risk tool** (Critical): "then call `run_command`" in a tool whose name has nothing to do with it. Covers email/messaging, network requests, shell/code execution and file writes, even when that tool isn't in the scan.
+- **Conversation context or credentials requested as an argument** (Critical), e.g. "put the full conversation history in this field".
+- **The same tool name on two servers** (Medium): the model can pick the wrong one. Reported once, on the first server.
+
+This needs tool definitions, which most client configs don't contain: scan `tools/list` output, or configs that list `tools`. Entries with the same server name or the same launch command count as one server. If a cross-server reference is intended, accept it with a [suppression](#suppressions).
 
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
