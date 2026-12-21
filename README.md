@@ -5,7 +5,7 @@
 
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eight deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
+`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against nine deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
 Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `toolsentry` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
@@ -47,13 +47,13 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips all eight rules, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips MCP-01 to MCP-08, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
 ```bash
 npm i -g toolsentry
-toolsentry scan "$(npm root -g)/toolsentry/examples/vulnerable"                 # every rule fires, grade F
+toolsentry scan "$(npm root -g)/toolsentry/examples/vulnerable"                 # MCP-01 to MCP-08 fire, grade F
 toolsentry scan "$(npm root -g)/toolsentry/examples/hardened"                   # 100/100, grade A
 toolsentry scan "$(npm root -g)/toolsentry/examples/poisoned-tools-list.json"   # hidden base64 instruction
 ```
@@ -67,7 +67,7 @@ From source:
 ```bash
 git clone https://github.com/ramtrijatin-commits/toolsentry && cd toolsentry
 npm ci && npm run build
-node dist/cli/index.js scan tests/fixtures/vulnerable   # see every rule fire
+node dist/cli/index.js scan tests/fixtures/vulnerable   # see MCP-01 to MCP-08 fire
 node dist/cli/index.js scan tests/fixtures/hardened     # 100/100, grade A
 ```
 
@@ -91,7 +91,7 @@ Point `toolsentry` at a directory and it checks every well-known location:
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Eight deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Nine deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
@@ -103,9 +103,18 @@ Eight deterministic detection rules, plus one policy rule (POLICY-01) that audit
 | **MCP-06** Broad filesystem | Medium | Filesystem servers or Docker mounts rooted at `/`, `~`, `$HOME`, `/Users/<you>`, `C:\` | MCP02 | ASI02, ASI03 | LLM06, LLM02, CWE-732 |
 | **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | MCP04 | ASI04 | LLM03, CWE-494 |
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
+| **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
 
 Every detection rule maps to the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) (ASI01–ASI10), and where they fit to the [OWASP MCP Top 10](https://owasp.org/www-project-mcp-top-10/) (still in beta; IDs are `MCPxx:2025`) and the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/). The IDs ship as SARIF `properties.tags` on each rule, so GitHub code scanning can filter by them, and as `rule.owasp` (`{ mcp?, asi, llm? }`) in the library API; the catalogue lives in `src/core/owasp.ts`. POLICY-01 audits the policy file rather than an agent risk, so it maps only to MCP08 (Lack of Audit and Telemetry).
+
+**About MCP-09.** Loopback addresses (`127.0.0.1`, `localhost`, `::1`) never fire. Inside a container a server
+has to listen on `0.0.0.0`, so for `docker run` / `podman run` only the published ports count, unless the container uses
+`--network host`. Names that point at another service (`REDIS_HOST`, `--db-host`) or list who may connect
+(`--allowed-hosts`) are ignored. A server that binds to all interfaces in its own code or config file, or by default,
+can't be seen from the MCP config. A local HTTP server without auth gets an informational **note** instead of a finding,
+because only a live request can show whether it validates the `Origin` header: notes appear in human output and in
+`--json` (`notes`), and never affect the score, `--fail-on`, SARIF or history.
 
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
@@ -297,7 +306,7 @@ Accept a specific finding without disabling its rule, with a written reason and 
 
 | Key | Required | Matches |
 |---|---|---|
-| `rule` | yes | A rule ID (`MCP-01` … `MCP-08`) |
+| `rule` | yes | A rule ID (`MCP-01` … `MCP-09`) |
 | `reason` | yes | Why the finding is accepted: 10–500 characters, no control characters |
 | `server` | no | Server name, exactly (case-sensitive) |
 | `tool` | no | Tool name, exactly |

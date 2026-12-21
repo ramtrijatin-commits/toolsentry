@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "url-v4": { "url": "http://0.0.0.0:3000/mcp" },
+    "url-v6": { "url": "http://[::]:3000/mcp" },
+    "host-flag": { "command": "node", "args": ["server.js", "--host", "0.0.0.0"] },
+    "bind-flag": { "command": "python", "args": ["-m", "my_server", "--bind=0.0.0.0:8000"] },
+    "host-env": { "command": "node", "args": ["server.js"], "env": { "HOST": "0.0.0.0" } },
+    "docker-port": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-p", "8080:8080", "ghcr.io/example/mcp:1.2.3"]
+    }
+  }
+}
