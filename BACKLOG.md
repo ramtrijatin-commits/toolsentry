@@ -247,7 +247,7 @@ the 2026 static attack surface.
   - No network access during scan (asserted).
 
 ### TS-07 · Cross-tool shadowing & chained-hijack detection (static)
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** in-progress (#41) · **Depends on:** TS-04
 - **Rationale:** threat 1 — a poisoned description instructs the agent to invoke *other* tools
   (`send_email`, `fetch`, shell) or move context across servers.
 - **Scope:** new MCP-01 indicators: (a) description references a tool name exposed by a *different*
