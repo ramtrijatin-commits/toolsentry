@@ -33,6 +33,9 @@ stored npm token), and creates a GitHub release with a **CycloneDX SBOM** attach
    ```bash
    npm version <patch|minor|major> --no-git-tag-version
    ```
+   In the same PR, set the new version in `action.yml` (`toolsentry@X.Y.Z`; `tests/action.test.ts`
+   fails until it matches) and in the README's "Other CI systems" line. From the merge until the
+   package is on npm, the action on `main` fails to install, so tag soon after merging.
    Merge it once CI is green.
 3. Tag the merged commit on `main` and push the tag:
    ```bash

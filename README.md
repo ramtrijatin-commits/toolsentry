@@ -111,29 +111,48 @@ Every detection rule maps to the [OWASP Top 10 for Agentic Applications 2026](ht
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
 
 ### 3. Gate
-`--fail-on <critical|high|medium|low>` exits `1` when any finding is at or above the threshold. `--sarif` emits SARIF 2.1.0 with file and line locations, so findings show up inline in pull requests:
+`--fail-on <critical|high|medium|low>` exits `1` when any finding is at or above the threshold. `--sarif` emits SARIF 2.1.0 with file and line locations, so findings show up inline in pull requests. On GitHub, the action below does both.
+
+### GitHub Action
+
+Save this as `.github/workflows/toolsentry.yml`:
 
 ```yaml
-# .github/workflows/toolsentry.yml
 name: toolsentry
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 permissions:
-  contents: read
-  security-events: write
+  contents: read # check out the code
+  security-events: write # upload results to code scanning
 jobs:
-  scan:
+  toolsentry:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 26 }
-      - name: Scan MCP & agent configs
-        run: npx toolsentry scan . --sarif --fail-on high --no-save > toolsentry.sarif
-      - name: Upload to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v4
-        with: { sarif_file: toolsentry.sarif }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ramtrijatin-commits/toolsentry@main # better: pin to a full commit SHA
+        with:
+          fail-on: high
 ```
+
+| Input | Default | Effect |
+|---|---|---|
+| `path` | `.` | Directory or config file to scan, relative to the workspace |
+| `config` | none | Policy file to use instead of `toolsentry.config.json` in the scanned directory |
+| `fail-on` | none | Fail the job on findings at or above `critical`, `high`, `medium` or `low`. If empty, `failOn` from the policy file applies; with neither, findings are reported but don't fail the job |
+| `sarif-upload` | `true` | Upload the results to GitHub code scanning. Set `false` where it isn't available (private repositories without GitHub Code Security); you can then drop `security-events: write` |
+
+- The findings are printed in the job log, and the `sarif-file` output holds the path of the SARIF file.
+  The job also fails (exit `2`) if a config or the policy file can't be read.
+- The action runs an exact toolsentry version from npm, installed outside your checkout, so files in
+  the scanned repository can't change what runs. It puts Node.js 26 on the `PATH` for later steps, so give it its own job.
+- Trigger it with `pull_request`, never `pull_request_target`: scanning needs no secrets, and
+  `pull_request_target` runs with your repository's write token.
+- A pull request can edit the `toolsentry.config.json` it is scanned with. Require a review for that file (for example with `CODEOWNERS`).
+
+Other CI systems: run `npx toolsentry@0.1.0 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
 
 ---
 
