@@ -10,6 +10,7 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
+import { networkExposures } from "./exposure.js";
 import type { OwaspMapping } from "./owasp.js";
 
 export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
@@ -186,6 +187,15 @@ const AUTH_QUERY = /^(api[-_]?key|key|token|access[-_]?token|auth)$/i;
 // MCP-02 Unauthenticated remote transport
 // ==========================================================================
 
+/** The client config sends some credential: OAuth, an auth header or an auth query parameter. */
+function sendsAuth(server: DiscoveredServer, url: URL): boolean {
+  return (
+    server.hasAuthConfig ||
+    Object.keys(server.headers).some((h) => AUTH_HEADER.test(h)) ||
+    [...url.searchParams.keys()].some((k) => AUTH_QUERY.test(k))
+  );
+}
+
 const unauthenticatedRemote: Rule = {
   id: "MCP-02",
   severity: "high",
@@ -200,9 +210,7 @@ const unauthenticatedRemote: Rule = {
     if (server.transport === "stdio" || !server.url) return [];
     const url = parseUrl(server.url);
     if (!url || isLoopbackHost(url.hostname)) return [];
-    if (server.hasAuthConfig) return [];
-    if (Object.keys(server.headers).some((h) => AUTH_HEADER.test(h))) return [];
-    if ([...url.searchParams.keys()].some((k) => AUTH_QUERY.test(k))) return [];
+    if (sendsAuth(server, url)) return [];
     return [
       {
         detail: `Remote ${server.transport} endpoint ${url.origin}${url.pathname} has no Authorization header or OAuth configuration.`,
@@ -685,6 +693,63 @@ const missingSchema: Rule = {
 };
 
 // ==========================================================================
+// MCP-09 Wildcard binding / network exposure
+// ==========================================================================
+
+const MAX_LISTED_EXPOSURES = 5;
+
+const wildcardBinding: Rule = {
+  id: "MCP-09",
+  severity: "high",
+  title: "Server exposed on all network interfaces",
+  description:
+    "A local MCP server listens on every interface (`0.0.0.0`, `::`) or a container publishes its port beyond loopback. Anyone on the same network can call its tools, and websites the user visits may reach it through the browser (DNS rebinding, requests to 0.0.0.0).",
+  remediation:
+    "Bind to loopback: `--host 127.0.0.1`, `HOST=127.0.0.1`, or `docker run -p 127.0.0.1:8080:8080`. If other machines must connect, put the server behind TLS and authentication, and validate the `Origin` header.",
+  owasp: { mcp: ["MCP07:2025"], asi: ["ASI03", "ASI07"], llm: ["LLM06:2025"] },
+  cwe: "CWE-1327",
+  check(server) {
+    const exposures = networkExposures(server);
+    if (exposures.length === 0) return [];
+    const more = exposures.length - MAX_LISTED_EXPOSURES;
+    const listed = exposures.slice(0, MAX_LISTED_EXPOSURES).join("; ") + (more > 0 ? `; and ${more} more` : "");
+    return [{ detail: `Likely reachable from other machines: ${listed}.` }];
+  },
+};
+
+/** Informational: something a static scan can't decide. Never scored, gated or stored. */
+export interface ScanNote {
+  readonly ruleId: string;
+  readonly serverName: string;
+  readonly source: string;
+  readonly line?: number;
+  readonly message: string;
+}
+
+/**
+ * Loopback HTTP servers without auth are fine for MCP-09, but a browser can
+ * still reach them if they don't validate `Origin`, which only a live request
+ * can show (TS-16).
+ */
+export function localOriginNotes(inventory: DiscoveredInventory): ScanNote[] {
+  return inventory.servers.flatMap((server) => {
+    if (server.transport === "stdio" || !server.url || networkExposures(server).length > 0) return [];
+    const url = parseUrl(server.url);
+    if (!url || !isLoopbackHost(url.hostname) || sendsAuth(server, url)) return [];
+    return [
+      {
+        ruleId: wildcardBinding.id,
+        serverName: server.name,
+        source: server.source,
+        ...(server.line !== undefined ? { line: server.line } : {}),
+        message:
+          "Local HTTP server without auth. Check that it validates the Origin header, or websites you visit may reach it (DNS rebinding). A static scan can't test this.",
+      },
+    ];
+  });
+}
+
+// ==========================================================================
 // Runner
 // ==========================================================================
 
@@ -697,6 +762,7 @@ export const RULES: readonly Rule[] = [
   broadFilesystem,
   unpinnedPackage,
   missingSchema,
+  wildcardBinding,
 ];
 
 export function getRule(id: string): Rule | undefined {

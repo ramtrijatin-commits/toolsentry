@@ -19,7 +19,7 @@ import {
   type DiscoveredInventory,
 } from "./discovery.js";
 import { applySeverityOverrides, enabledRules, type RuleOverride } from "./policy-config.js";
-import { RULES, runRules, type Finding, type Rule } from "./rules.js";
+import { localOriginNotes, RULES, runRules, type Finding, type Rule, type ScanNote } from "./rules.js";
 import { applySuppressions, type Suppression } from "./suppressions.js";
 import { score, type Grade, type SeverityCounts } from "./scorer.js";
 
@@ -83,6 +83,8 @@ export interface ScanResult {
   readonly grade: Grade;
   readonly counts: SeverityCounts;
   readonly findings: Finding[];
+  /** Informational only: not scored, gated or stored. */
+  readonly notes: ScanNote[];
   readonly inventory: {
     readonly sources: string[];
     readonly serverCount: number;
@@ -137,7 +139,8 @@ export class Engine {
   /** Runs rules + scoring over an already-discovered inventory. */
   async evaluate(inventory: DiscoveredInventory, options: ScanOptions = {}): Promise<ScanResult> {
     const overrides = options.rules ?? {};
-    let findings = applySeverityOverrides(runRules(inventory, enabledRules(this.rules, overrides)), overrides);
+    const activeRules = enabledRules(this.rules, overrides);
+    let findings = applySeverityOverrides(runRules(inventory, activeRules), overrides);
     // With no servers nothing was assessed, so "matched nothing" would be noise.
     if (options.suppressions && options.suppressions.length > 0 && inventory.servers.length > 0) {
       findings = applySuppressions(findings, options.suppressions, {
@@ -153,6 +156,7 @@ export class Engine {
       grade: scored.grade,
       counts: scored.counts,
       findings,
+      notes: activeRules.some((r) => r.id === "MCP-09") ? localOriginNotes(inventory) : [],
       inventory: {
         sources: inventory.sources,
         serverCount: inventory.servers.length,

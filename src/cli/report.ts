@@ -127,6 +127,12 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
     }
   }
 
+  if (result.notes.length > 0) {
+    out.push("");
+    out.push(paint("bold", `Notes (${result.notes.length}, not scored)`));
+    for (const n of result.notes) out.push(dim(`  ${n.ruleId} ${n.serverName}: ${n.message}`));
+  }
+
   out.push("");
   out.push(
     `${paint("bold", "Score")} ${paint(GRADE_STYLE[result.grade] ?? "bold", ` ${result.score}/100  ${result.grade} `)}   ${countsLine(result.counts)}`,

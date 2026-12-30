@@ -8,6 +8,11 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **New rule MCP-09 (High): server exposed on all network interfaces (TS-08).** Flags URLs with host
+  `0.0.0.0` / `[::]`, listen settings in args or `env` (`--host 0.0.0.0`, `--bind`, `HOST=0.0.0.0`), and
+  `docker run -p` without a loopback prefix. Configs that were clean before can now fail a
+  `--fail-on high` gate. Local HTTP servers without auth get an informational note (`notes` in `--json`
+  and `ScanResult`) that is never scored.
 - **Suppressions with justification and expiry (TS-03).** `suppressions[]` in
   `toolsentry.config.json` accepts a finding by `rule` and optionally `server`, `tool` and `path`,
   with a required `reason` and an optional `until` date. Suppressed findings leave the score and
