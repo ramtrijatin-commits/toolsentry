@@ -110,7 +110,7 @@ Eleven deterministic detection rules, plus one policy rule (POLICY-01) that audi
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
 
 **About MCP-13 and MCP-14.** The advisory table ships with toolsentry (`src/core/advisories.ts`) and is never
-fetched at scan time, so it is as current as your toolsentry version; it was last checked on 2026-12-21.
+fetched at scan time, so it is as current as your toolsentry version; it was last checked on 2026-12-30.
 It covers `mcp-atlassian`, `mcp-server-git`, `mcp-server-fetch` and
 `@modelcontextprotocol/server-filesystem`, `-everything` and `-memory`. No finding means *no known
 advisory in toolsentry's table as of that date*, not that a version is safe. Versions are read from

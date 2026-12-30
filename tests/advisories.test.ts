@@ -62,8 +62,20 @@ describe("MCP-13 known-vulnerable version", () => {
   });
 
   it("uses the advisory's severity, not the rule's", () => {
-    expect(scan("uvx", ["mcp-server-git==2026.12.11"])[0]).toMatchObject({ ruleId: "MCP-13", severity: "low" });
-    expect(scan("uvx", ["mcp-server-git==2026.12.11"])[0]?.detail).toContain("has 1 known advisory:");
+    expect(scan("uvx", ["mcp-server-fetch==2026.12.5"])[0]).toMatchObject({ ruleId: "MCP-13", severity: "low" });
+    expect(scan("uvx", ["mcp-server-fetch==2026.12.5"])[0]?.detail).toContain("has 1 known advisory:");
+    // One low and one high advisory: the most severe one decides.
+    expect(scan("uvx", ["mcp-server-git==2026.12.11"])[0]).toMatchObject({ ruleId: "MCP-13", severity: "high" });
+    expect(scan("uvx", ["mcp-server-git==2026.12.11"])[0]?.detail).toContain("has 2 known advisories:");
+  });
+
+  it("flags mcp-server-git up to 2026.12.18 for GHSA-wmqp-mjqx-wrvr, and not the fixed 2026.12.25", () => {
+    const [finding, ...rest] = scan("uvx", ["mcp-server-git==2026.12.18"]);
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ ruleId: "MCP-13", severity: "high" });
+    expect(finding?.detail).toContain("GHSA-wmqp-mjqx-wrvr (high, fixed in 2026.12.25, https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-wmqp-mjqx-wrvr)");
+    expect(finding?.detail).toContain("Upgrade to 2026.12.25 or later.");
+    expect(ids("uvx", ["mcp-server-git==2026.12.25"])).toEqual([]);
   });
 
   it("never recommends a version the table lists as affected, even across the npm renumbering", () => {

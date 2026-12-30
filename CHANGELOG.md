@@ -36,7 +36,7 @@ changes; they are called out under **Changed** or **Removed**.
   and a `helpUri`; the README rule table has a column per list. The catalogue is exported as
   `OWASP_CATALOG`.
 - **Known-vulnerable MCP server versions (TS-49).** Two new rules check pinned versions against an
-  advisory table that ships with toolsentry (146 advisories, checked 2026-12-21, no network at scan
+  advisory table that ships with toolsentry (147 advisories, checked 2026-12-30, no network at scan
   time). `MCP-13` reports a version with a published advisory, with its CVE/GHSA, source and the
   version to upgrade to; severity follows the most severe advisory. `MCP-14` (Low) reports a listed
   server launched without an exact version. **These can add findings to configs that were clean.**

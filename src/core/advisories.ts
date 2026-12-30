@@ -53,7 +53,7 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "@modelcontextprotocol/server-filesystem",
     ecosystem: "npm",
     repo: REFERENCE_REPO,
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     images: ["mcp/filesystem"],
     rows: [
       ["<=0.6.2 || >=2025.1.14 <2025.7.1", "2025.7.1", "high GHSA-hc55-p739-j48w=CVE-2025-53110 GHSA-q66q-fx2p-7w4m=CVE-2025-53109"],
@@ -75,7 +75,7 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "@modelcontextprotocol/server-everything",
     ecosystem: "npm",
     repo: REFERENCE_REPO,
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     images: ["mcp/everything"],
     rows: [
       ["<2.4.1", "2.4.1", "medium GHSA-669j-gr7x-36h5"],
@@ -87,7 +87,7 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "@modelcontextprotocol/server-memory",
     ecosystem: "npm",
     repo: REFERENCE_REPO,
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     images: ["mcp/memory"],
     rows: [
       ["<2.2.3", "2.2.3", "medium GHSA-72p8-6x4x-6673", "low GHSA-8qfg-5898-h84g"],
@@ -98,9 +98,10 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "mcp-server-git",
     ecosystem: "pypi",
     repo: REFERENCE_REPO,
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     images: ["mcp/git"],
     rows: [
+      ["<=2026.12.18", "2026.12.25", "high GHSA-wmqp-mjqx-wrvr"],
       [">=2026.11.4 <2026.12.18", "2026.12.18", "low GHSA-3vc8-qc33-7g2j"],
       ["=2026.11.27", "2026.12.5", "high GHSA-33p6-82cm-6c2c GHSA-f3r7-67gq-3pp6 GHSA-m7x8-g56j-mf4q"],
       ["<=2026.11.27", "2026.12.5", "high GHSA-j4hr-p3xr-v32q GHSA-vv37-2wgg-9rq6", "medium GHSA-74v6-p7q4-hj96"],
@@ -130,7 +131,7 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "mcp-server-fetch",
     ecosystem: "pypi",
     repo: REFERENCE_REPO,
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     images: ["mcp/fetch"],
     rows: [
       ["<=2026.12.5", "2026.12.11", "low GHSA-hv7x-73r7-c6pf"],
@@ -146,7 +147,7 @@ const KNOWN_PACKAGES: readonly KnownPackage[] = [
     name: "mcp-atlassian",
     ecosystem: "pypi",
     repo: "sooperset/mcp-atlassian",
-    checked: "2026-12-21",
+    checked: "2026-12-30",
     versionedImages: ["ghcr.io/sooperset/mcp-atlassian"],
     rows: [
       ["<=0.24.8", "0.24.9", "medium GHSA-v86x-v63q-987r=CVE-2026-149066", "low GHSA-7cp7-gqfv-hg7x=CVE-2026-152929"],
