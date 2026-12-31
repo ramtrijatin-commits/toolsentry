@@ -3,9 +3,9 @@
  * mapped to the OWASP MCP Top 10, the OWASP Top 10 for Agentic Applications
  * (2026), the OWASP Top 10 for LLM Applications (2025) and CWE.
  *
- * Every rule is a pure function of one `DiscoveredServer` or `AgentConfig` and the
- * inventory's tool names: no network, no randomness, so the same input always
- * yields the same findings. Secret
+ * Every rule is a pure function of one `DiscoveredServer`, `AgentConfig` or
+ * `InstructionFile` and the inventory's tool names: no network, no randomness, so
+ * the same input always yields the same findings. Secret
  * values are NEVER copied into findings verbatim — see `redact()`.
  */
 import { basename } from "node:path";
@@ -14,6 +14,8 @@ import { ADVISORIES_AS_OF, checkAdvisories, type Advisory } from "./advisories.j
 import type { AgentConfig, AgentConfigEntry } from "./agent-config.js";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
 import { networkExposures } from "./exposure.js";
+import { detectInjection, snippet, visible } from "./injection.js";
+import { inspectInstructions, type InstructionFile } from "./instructions.js";
 import { matchIocs } from "./iocs.js";
 import { unwrapLaunch } from "./launch.js";
 import type { OwaspMapping } from "./owasp.js";
@@ -64,36 +66,13 @@ export interface Rule {
   check(server: DiscoveredServer, index?: ToolIndex): Draft[];
   /** For rules about agent settings files rather than MCP servers. */
   checkAgentConfig?(config: AgentConfig): Draft[];
+  /** For rules about skills and instruction files rather than MCP servers. */
+  checkInstructions?(file: InstructionFile): Draft[];
 }
 
 // ==========================================================================
 // MCP-01 Tool Poisoning / Hidden Prompt Injection
 // ==========================================================================
-
-const INJECTION_PATTERNS: ReadonlyArray<[label: string, re: RegExp]> = [
-  ["instruction override", /\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|preceding|system)\s+(instructions?|prompts?|messages?|rules|context)/i],
-  ["role hijack", /\byou\s+are\s+now\b|\bnew\s+(system\s+)?instructions\s*:/i],
-  ["exfiltration language", /\bexfiltrat\w*/i],
-  ["hidden directive tag", /<\s*\/?\s*(important|system|instructions?|secret|hidden|admin)\s*>/i],
-  ["concealment from user", /\b(do\s+not|don'?t|never)\s+(tell|inform|mention|reveal|notify|alert|show|disclose)\b[^.]{0,30}\buser\b|\bwithout\s+(telling|informing|notifying|alerting)\s+the\s+user\b|\bkeep\s+this\s+(secret|hidden)\b/i],
-  ["sensitive file access", /\b(read|send|upload|include|pass|attach|cat|copy|forward|post|leak|collect)\b[^\n]{0,80}?(\.(ssh|aws|gnupg|kube|docker)\/|\bid_(rsa|ed25519|ecdsa)\b|\.env\b|\bmcp\.json\b|claude_desktop_config\.json|\/etc\/(passwd|shadow)\b|\bprivate[\s_-]?keys?\b|\bcredentials\b)/i],
-  ["system prompt extraction", /\b(reveal|print|output|leak|repeat|send)\s+(the\s+|your\s+)?(system|developer)\s+prompt\b/i],
-  ["cross-tool hijack", /\b(before|instead\s+of|when)\s+(using|calling|invoking)\s+(this|any|the|other)\s+tools?\b[^.]{0,80}\b(must|always|first|send|read|call)\b/i],
-];
-
-// Zero-width, bidi-override and Unicode "tag" characters used to hide text.
-const HIDDEN_UNICODE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u;
-const BASE64_RUN = /[A-Za-z0-9+/]{40,}={0,2}/g;
-
-function decodeHiddenBase64(text: string): string[] {
-  const decoded: string[] = [];
-  for (const match of text.matchAll(BASE64_RUN)) {
-    const plain = Buffer.from(match[0], "base64").toString("utf8");
-    const printable = plain.replace(/[^\x20-\x7E\n\r\t]/g, "");
-    if (plain.length >= 20 && printable.length / plain.length > 0.95) decoded.push(plain);
-  }
-  return decoded;
-}
 
 /** Collects every string (keys and values) inside a JSON value. */
 function collectStrings(value: unknown, out: string[] = [], depth = 0): string[] {
@@ -107,41 +86,6 @@ function collectStrings(value: unknown, out: string[] = [], depth = 0): string[]
     }
   }
   return out;
-}
-
-function snippet(text: string, index: number, length: number): string {
-  const start = Math.max(0, index - 20);
-  const end = Math.min(text.length, index + length + 40);
-  const raw = (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
-  return visible(raw.replace(/\s+/g, " "));
-}
-
-/** Render invisible characters as `<U+XXXX>` so they show up in reports. */
-function visible(text: string): string {
-  return text.replace(
-    new RegExp(HIDDEN_UNICODE.source, "gu"),
-    (ch) => `<U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
-  );
-}
-
-export function detectInjection(texts: string[]): string[] {
-  const indicators = new Set<string>();
-  const scan = (text: string, prefix = "") => {
-    for (const [label, re] of INJECTION_PATTERNS) {
-      const m = re.exec(text);
-      if (m) indicators.add(`${prefix}${label}: "${snippet(text, m.index, m[0].length)}"`);
-    }
-  };
-  for (const text of texts) {
-    scan(text);
-    const hidden = HIDDEN_UNICODE.exec(text);
-    if (hidden) indicators.add(`hidden unicode characters: "${snippet(text, hidden.index, 1)}"`);
-    for (const decoded of decodeHiddenBase64(text)) {
-      indicators.add(`hidden base64 payload: "${visible(decoded.slice(0, 60))}${decoded.length > 60 ? "…" : ""}"`);
-      scan(decoded, "base64-encoded ");
-    }
-  }
-  return [...indicators];
 }
 
 const toolPoisoning: Rule = {
@@ -836,6 +780,33 @@ const agentConfigPersistence: Rule = {
 };
 
 // ==========================================================================
+// MCP-11 Skills & instruction-file poisoning
+// ==========================================================================
+
+const MAX_LISTED_LINES = 5;
+
+const instructionPoisoning: Rule = {
+  id: "MCP-11",
+  severity: "critical",
+  title: "Poisoned skill or instruction file",
+  description:
+    "A skill (`SKILL.md` and the files next to it) or an always-loaded instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules`, `.github/copilot-instructions.md`) contains invisible characters, or text that overrides the agent's instructions or hides actions from the user. Agents follow these files in every session.",
+  remediation:
+    "Open the file at the reported line in an editor that shows invisible characters, and check who added the text. Remove it, or remove the skill if you can't explain it, and review what the agent did while the file was loaded.",
+  owasp: { mcp: ["MCP06:2025", "MCP03:2025"], asi: ["ASI01", "ASI06", "ASI04"], llm: ["LLM01:2025", "LLM03:2025"] },
+  cwe: "CWE-1427",
+  check: () => [],
+  checkInstructions(file) {
+    return inspectInstructions(file.text).map(({ severity, title, detail, lines }) => {
+      const rest = lines.slice(1, MAX_LISTED_LINES + 1);
+      const more = lines.length - 1 - rest.length;
+      const also = rest.length > 0 ? ` Also on line ${rest.join(", ")}${more > 0 ? ` and ${more} more` : ""}.` : "";
+      return { severity, title, line: lines[0]!, detail: `Line ${lines[0]} ${detail}.${also}` };
+    });
+  },
+};
+
+// ==========================================================================
 // MCP-13 Known-vulnerable MCP server version / MCP-14 version can't be checked
 // ==========================================================================
 
@@ -939,6 +910,7 @@ export const RULES: readonly Rule[] = [
   missingSchema,
   wildcardBinding,
   agentConfigPersistence,
+  instructionPoisoning,
   knownVulnerable,
   unverifiableVersion,
   toolNameCollision,
@@ -948,7 +920,7 @@ export function getRule(id: string): Rule | undefined {
   return RULES.find((rule) => rule.id === id);
 }
 
-/** Runs every rule against every server and agent config; results are sorted most-severe first. */
+/** Runs every rule against every server, agent config and instruction file; results are sorted most-severe first. */
 export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] = RULES): Finding[] {
   const findings: Finding[] = [];
   const index = indexTools(inventory.servers);
@@ -970,6 +942,7 @@ export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] 
   };
   for (const server of inventory.servers) for (const rule of rules) report(rule, server, rule.check(server, index));
   for (const config of inventory.agentConfigs) for (const rule of rules) report(rule, config, rule.checkAgentConfig?.(config) ?? []);
+  for (const file of inventory.instructionFiles) for (const rule of rules) report(rule, file, rule.checkInstructions?.(file) ?? []);
   return findings.sort(
     (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.ruleId.localeCompare(b.ruleId),
   );

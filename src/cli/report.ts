@@ -58,7 +58,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
   out.push("");
   out.push(
     `${paint("bold", "toolsentry")} ${dim("›")} ${displayPath(result.target)}  ${dim(
-      `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}${inventory.agentConfigCount > 0 ? ` · ${plural(inventory.agentConfigCount, "agent config")}` : ""}`,
+      `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}${inventory.agentConfigCount > 0 ? ` · ${plural(inventory.agentConfigCount, "agent config")}` : ""}${inventory.instructionFileCount > 0 ? ` · ${plural(inventory.instructionFileCount, "instruction file")}` : ""}`,
     )}`,
   );
   for (const source of inventory.sources) out.push(dim(`  ↳ ${displayPath(source)}`));
@@ -73,7 +73,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
   const unreadable = inventory.errors.filter((e) => e.kind === "error").length;
   out.push("");
 
-  if (inventory.serverCount === 0 && inventory.agentConfigCount === 0) {
+  if (inventory.serverCount === 0 && inventory.agentConfigCount === 0 && inventory.instructionFileCount === 0) {
     out.push(
       unreadable > 0
         ? paint(["bold", "red"], `Could not read ${plural(unreadable, "config file")}.`) +

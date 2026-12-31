@@ -15,6 +15,12 @@ changes; they are called out under **Changed** or **Removed**.
   `bypassPermissions` and `enableAllProjectMcpServers` are High. **Projects that were clean before can
   now fail a gate, and one of these files that can't be parsed exits 2.** `ScanResult.inventory` gains
   `agentConfigCount`; library `DiscoveredInventory` gains `agentConfigs`.
+- **New rule MCP-11 (Critical/High): poisoned skills and instruction files (TS-10a).** Scans now read
+  `SKILL.md` with the text files next to it, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/` and
+  `.github/copilot-instructions.md`, and report invisible Unicode, instruction overrides and concealment from the
+  user, with file and line. **Projects that were clean before can now fail a gate, and an instruction
+  file that is binary or larger than 1 MiB exits 2.** `ScanResult.inventory` gains
+  `instructionFileCount`; library `DiscoveredInventory` gains `instructionFiles`.
 - **New rule MCP-09 (High): server exposed on all network interfaces (TS-08).** Flags URLs with host
   `0.0.0.0` / `[::]`, listen settings in args or `env` (`--host 0.0.0.0`, `--bind`, `HOST=0.0.0.0`), and
   `docker run -p` without a loopback prefix. Configs that were clean before can now fail a
