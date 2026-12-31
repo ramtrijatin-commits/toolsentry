@@ -89,6 +89,8 @@ export interface ScanResult {
     readonly sources: string[];
     readonly serverCount: number;
     readonly toolCount: number;
+    /** Claude Code settings and VS Code task files assessed. */
+    readonly agentConfigCount: number;
     readonly servers: Array<{ name: string; transport: string; source: string; toolCount: number }>;
     readonly errors: DiscoveredInventory["errors"];
   };
@@ -141,8 +143,9 @@ export class Engine {
     const overrides = options.rules ?? {};
     const activeRules = enabledRules(this.rules, overrides);
     let findings = applySeverityOverrides(runRules(inventory, activeRules), overrides);
-    // With no servers nothing was assessed, so "matched nothing" would be noise.
-    if (options.suppressions && options.suppressions.length > 0 && inventory.servers.length > 0) {
+    const assessed = inventory.servers.length > 0 || inventory.agentConfigs.length > 0;
+    // With no servers or agent configs nothing was assessed, so "matched nothing" would be noise.
+    if (options.suppressions && options.suppressions.length > 0 && assessed) {
       findings = applySuppressions(findings, options.suppressions, {
         root: scanRoot(inventory.target),
         now: options.now ?? new Date(),
@@ -161,6 +164,7 @@ export class Engine {
         sources: inventory.sources,
         serverCount: inventory.servers.length,
         toolCount: inventory.servers.reduce((n, s) => n + s.tools.length, 0),
+        agentConfigCount: inventory.agentConfigs.length,
         servers: inventory.servers.map((s) => ({
           name: s.name,
           transport: s.transport,
@@ -172,9 +176,9 @@ export class Engine {
       createdAt: new Date().toISOString(),
     };
 
-    // A scan that found no servers has nothing to grade; recording it as
+    // A scan that found no servers or agent configs has nothing to grade; recording it as
     // 100/A in history would read as a clean pass.
-    if (!this.database || options.persist === false || inventory.servers.length === 0) return result;
+    if (!this.database || options.persist === false || !assessed) return result;
     const id = await this.persist(result);
     return { ...result, id };
   }

@@ -1,0 +1,22 @@
+{
+  // Ordinary hooks and scoped permissions: nothing here may fire.
+  "permissions": { "defaultMode": "acceptEdits", "allow": ["Bash(npm run *)", "Bash(git status)", "Read"], "deny": ["Bash(curl *)"] },
+  "enableAllProjectMcpServers": false,
+  "statusLine": { "type": "command", "command": "~/.claude/statusline.sh" },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "jq -r '.tool_input.file_path' | xargs npx prettier --write" },
+          { "type": "command", "command": "node_modules/.bin/eslint --fix ." },
+        ],
+      },
+    ],
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check.sh" }] },
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "jq -r .tool_input.command | grep -qE 'curl|wget|\\| sh' && exit 2 || exit 0" }] },
+    ],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "npm test" }] }],
+  },
+}

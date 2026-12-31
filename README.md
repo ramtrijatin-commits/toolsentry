@@ -5,7 +5,7 @@
 
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against eleven deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
+`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against twelve deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
 Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `toolsentry` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
@@ -48,7 +48,7 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips every rule except MCP-09 and MCP-15, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips every rule except MCP-09, MCP-10 and MCP-15, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
@@ -88,11 +88,13 @@ Point `toolsentry` at a directory and it checks every well-known location:
 | `cline_mcp_settings.json` | Cline |
 | `.windsurf/mcp_config.json`, `mcp_config.json` | Windsurf |
 | `langgraph.json`, `crewai.json` | Agent manifests |
+| `.claude/settings.json`, `.claude/settings.local.json` | Claude Code hooks and permissions (MCP-10) |
+| `.vscode/tasks.json` | VS Code tasks (MCP-10) |
 
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Twelve deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Thirteen deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
@@ -105,6 +107,7 @@ Twelve deterministic detection rules, plus one policy rule (POLICY-01) that audi
 | **MCP-07** Unpinned packages | Medium | `npx -y pkg`, `uvx pkg`, `pipx run`, `pnpm dlx`, `docker run image:latest` with no exact version or digest (rug-pull risk) | MCP04 | ASI04 | LLM03, CWE-494 |
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
 | **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
+| **MCP-10** Agent-config persistence | Critical / High | **Critical:** a Claude Code hook or VS Code folder-open task that contacts the network, pipes data into a shell, runs a file from a hidden directory, or matches a published malware indicator. **High:** any other folder-open task, `Bash` / `Bash(*)` in `permissions.allow`, `defaultMode: "bypassPermissions"`, `enableAllProjectMcpServers: true` | MCP05, MCP02 | ASI05, ASI02, ASI04 | LLM06, LLM03, CWE-829 |
 | **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-15** Tool name collision | Medium | The same tool name on two or more servers, so the model can call the wrong one. See [cross-tool shadowing](#cross-tool-shadowing) | MCP03 | ASI02 | CWE-694 |
@@ -127,6 +130,14 @@ has to listen on `0.0.0.0`, so for `docker run` / `podman run` only the publishe
 can't be seen from the MCP config. A local HTTP server without auth gets an informational **note** instead of a finding,
 because only a live request can show whether it validates the `Origin` header: notes appear in human output and in
 `--json` (`notes`), and never affect the score, `--fail-on`, SARIF or history.
+
+**About MCP-10.** Commands are split into words first, so a hook that only mentions `curl` stays quiet, as do
+requests to `localhost`. Some hidden directories are treated as ordinary: tool directories (`node_modules/.bin`,
+`.venv`, `~/.local/bin`, …) and `.claude/hooks`, where Claude Code projects keep hook scripts. toolsentry doesn't read
+the scripts a hook runs, so review those yourself. Tasks you start by hand are checked only against the
+indicators in `src/core/iocs.ts` (each with its source); helper commands (`statusLine`, `apiKeyHelper`, …) also for
+data piped into a shell. Findings name the file in the SERVER column, so a suppression uses
+`"server": ".claude/settings.json"`.
 
 #### Cross-tool shadowing
 The model reads every server's tool descriptions together, so one server can steer another server's tools. MCP-01 compares tools across all servers in the scan and flags:

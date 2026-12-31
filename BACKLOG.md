@@ -212,7 +212,7 @@ the 2026 static attack surface.
 - **Acceptance criteria:** CI green on `main`; a PR adding a hardcoded key to a root `mcp.json` fails CI.
 
 ### TS-49 · Known-vulnerable MCP server versions (offline advisory table)
-- **Priority:** P1 · **Status:** in-progress (#38) · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** done (#38) · **Depends on:** TS-04
 - **Origin:** amendment 2026-12-17 (Muse, issue #31): post-v0.1.0 priority, after the proof
   scan (TS-06). Promotes the "Known-vulnerable MCP packages" idea from *Proposed*.
 - **Rationale:** popular MCP servers ship security fixes often (dozens of advisories in December
@@ -247,7 +247,7 @@ the 2026 static attack surface.
   - No network access during scan (asserted).
 
 ### TS-07 · Cross-tool shadowing & chained-hijack detection (static)
-- **Priority:** P0 · **Status:** in-progress (#41) · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** done (#41) · **Depends on:** TS-04
 - **Rationale:** threat 1 — a poisoned description instructs the agent to invoke *other* tools
   (`send_email`, `fetch`, shell) or move context across servers.
 - **Scope:** new MCP-01 indicators: (a) description references a tool name exposed by a *different*
@@ -275,7 +275,7 @@ the 2026 static attack surface.
   and `-p 127.0.0.1:8080:8080` do not fire.
 
 ### TS-09 · Agent-config persistence & over-broad permissions (MCP-10, Critical/High)
-- **Priority:** P0 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** in-progress (#47) · **Depends on:** TS-04
 - **Rationale:** Mini Shai-Hulud (2026) persisted via `.claude/settings.json` `SessionStart` hooks
   and `.vscode/tasks.json` `runOn: folderOpen`; broad allowlists turn injection into execution.
 - **Scope:** discover `.claude/settings.json`, `.claude/settings.local.json`, `.vscode/tasks.json`
