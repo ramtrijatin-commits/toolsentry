@@ -121,6 +121,12 @@ advisory in toolsentry's table as of that date*, not that a version is safe. Ver
 `npx`/`uvx`-style launches and from `ghcr.io/sooperset/mcp-atlassian:x.y.z`; the tags of Docker's
 `mcp/*` images don't state the package version, so those report MCP-14.
 
+**Packages behind a wrapper.** The rules that look at the launched package (MCP-05, MCP-06, MCP-07, MCP-13, MCP-14)
+also read commands behind `cmd /c`, `sh` / `bash` / `zsh` / `dash` with `-c` or `-lc`, `env`, `sudo` and `exec`, for example
+`sh -c "cd app && uvx mcp-atlassian==0.23.0"`. The script is only split into words, never run. If it uses anything
+whose result isn't certain from the text (`$(…)`, pipes, redirections, subshells, unknown options), no package is
+read from it. If a script runs several packages, the last one is checked.
+
 Every detection rule maps to the [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) (ASI01–ASI10), and where they fit to the [OWASP MCP Top 10](https://owasp.org/www-project-mcp-top-10/) (still in beta; IDs are `MCPxx:2025`) and the [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/). The IDs ship as SARIF `properties.tags` on each rule, so GitHub code scanning can filter by them, and as `rule.owasp` (`{ mcp?, asi, llm? }`) in the library API; the catalogue lives in `src/core/owasp.ts`. POLICY-01 audits the policy file rather than an agent risk, so it maps only to MCP08 (Lack of Audit and Telemetry).
 
 **About MCP-09.** Loopback addresses (`127.0.0.1`, `localhost`, `::1`) never fire. Inside a container a server

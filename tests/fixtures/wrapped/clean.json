@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "sh-fixed": { "command": "sh", "args": ["-c", "uvx mcp-server-git==2026.12.25"] },
+    "env-pinned": { "command": "env", "args": ["LOG_LEVEL=debug", "npx", "-y", "some-mcp-server@1.2.3"] },
+    "sh-local": { "command": "sh", "args": ["-c", "cd app && node server.js"] },
+    "sh-mention": { "command": "sh", "args": ["-c", "echo 'uvx mcp-atlassian==0.23.0' && node server.js"] },
+    "sh-script-file": { "command": "sh", "args": ["./start.sh", "-c", "uvx mcp-atlassian==0.23.0"] }
+  }
+}

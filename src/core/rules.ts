@@ -15,6 +15,7 @@ import type { AgentConfig, AgentConfigEntry } from "./agent-config.js";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
 import { networkExposures } from "./exposure.js";
 import { matchIocs } from "./iocs.js";
+import { unwrapLaunch } from "./launch.js";
 import type { OwaspMapping } from "./owasp.js";
 import { inspectCommand } from "./shell-command.js";
 import { detectShadowing, findCollisions, indexTools, nameTokens, ownTools, type ToolIndex } from "./shadowing.js";
@@ -371,6 +372,8 @@ export interface PackageRef {
   readonly ecosystem: "npm" | "pypi" | "docker";
   readonly runner: string;
   readonly spec: string;
+  /** The runner's own arguments: the server's `args`, or those found behind a wrapper such as `sh -c`. */
+  readonly args: readonly string[];
   /** Index of the spec in `args`; arguments after it go to the server. */
   readonly argIndex: number;
   readonly autoInstall: boolean;
@@ -386,13 +389,24 @@ function commandName(command: string | undefined): string {
   return basename(command ?? "").toLowerCase().replace(/\.(cmd|exe|bat)$/, "");
 }
 
-/** Identifies the package a stdio server launches, if it uses a package runner. */
-export function extractPackage(command: string | undefined, args: readonly string[]): PackageRef | undefined {
+const MAX_WRAPPERS = 8;
+
+/**
+ * Identifies the package a stdio server launches, if it uses a package runner,
+ * directly or behind `cmd /c`, `sh -c`, `env`, `sudo` or `exec`. If a script
+ * runs several packages, the last one is taken to be the server.
+ */
+export function extractPackage(command: string | undefined, args: readonly string[], depth = 0): PackageRef | undefined {
   const cmd = commandName(command);
+  if (depth > MAX_WRAPPERS) return undefined;
 
   if (cmd === "cmd" && args[0]?.toLowerCase() === "/c" && args[1]) {
-    const inner = extractPackage(args[1], args.slice(2));
-    return inner && { ...inner, argIndex: inner.argIndex + 2 };
+    return extractPackage(args[1], args.slice(2), depth + 1);
+  }
+  const wrapped = unwrapLaunch(cmd, args);
+  if (wrapped) {
+    const packages = wrapped.flatMap((inner) => extractPackage(inner.command, inner.args, depth + 1) ?? []);
+    return packages.filter((pkg) => !pkg.spec.startsWith("$")).at(-1); // `npx "$@"` doesn't name a package
   }
 
   const fromNpx = (offset: number, runner: string): PackageRef | undefined => {
@@ -408,10 +422,10 @@ export function extractPackage(command: string | undefined, args: readonly strin
       else if (arg === "--") continue;
       else if (!arg.startsWith("-")) {
         const hit = explicit ?? { spec: arg, index: i };
-        return { ecosystem: "npm", runner, spec: hit.spec, argIndex: i, autoInstall };
+        return { ecosystem: "npm", runner, spec: hit.spec, args, argIndex: i, autoInstall };
       }
     }
-    return explicit && { ecosystem: "npm", runner, spec: explicit.spec, argIndex: explicit.index, autoInstall };
+    return explicit && { ecosystem: "npm", runner, spec: explicit.spec, args, argIndex: explicit.index, autoInstall };
   };
 
   const fromUvx = (offset: number, runner: string): PackageRef | undefined => {
@@ -424,7 +438,7 @@ export function extractPackage(command: string | undefined, args: readonly strin
       } else if (arg.startsWith("--from=")) from = arg.slice(7);
       else if (["--with", "-p", "--python", "--index-url", "--index"].includes(arg)) i++;
       else if (!arg.startsWith("-")) {
-        return { ecosystem: "pypi", runner, spec: from ?? arg, argIndex: i, autoInstall: true };
+        return { ecosystem: "pypi", runner, spec: from ?? arg, args, argIndex: i, autoInstall: true };
       }
     }
     return undefined;
@@ -454,7 +468,7 @@ export function extractPackage(command: string | undefined, args: readonly strin
         const arg = args[i]!;
         if (DOCKER_VALUE_FLAGS.has(arg)) i++;
         else if (!arg.startsWith("-")) {
-          return { ecosystem: "docker", runner: `${cmd} run`, spec: arg, argIndex: i, autoInstall: true };
+          return { ecosystem: "docker", runner: `${cmd} run`, spec: arg, args, argIndex: i, autoInstall: true };
         }
       }
       return undefined;
@@ -559,8 +573,9 @@ const shellExecution: Rule = {
       }));
     if (drafts.length > 0) return drafts;
     const pkg = extractPackage(server.command, server.args);
-    const launched = pkg ? packageName(pkg) : commandName(server.command);
-    if (launched && SHELL_PACKAGE.test(launched)) {
+    // Both names: behind `bash -c`, the package is what matters, but `bash` alone is still reported.
+    const launched = [pkg ? packageName(pkg) : "", commandName(server.command)].find((name) => SHELL_PACKAGE.test(name));
+    if (launched) {
       return [{ detail: `Server launches \`${launched}\`, a shell/command-execution MCP server, with no command allowlist configured.` }];
     }
     return [];
@@ -620,11 +635,11 @@ const broadFilesystem: Rule = {
     const broad = new Set<string>();
     const pkg = extractPackage(server.command, server.args);
     if (pkg?.ecosystem === "docker") {
-      for (const src of dockerMountSources(server.args.slice(0, pkg.argIndex))) if (isBroadPath(src)) broad.add(src);
+      for (const src of dockerMountSources(pkg.args.slice(0, pkg.argIndex))) if (isBroadPath(src)) broad.add(src);
     }
     const launched = pkg ? packageName(pkg) : commandName(server.command);
     if (FILESYSTEM_PACKAGE.test(launched) || FILESYSTEM_PACKAGE.test(server.name)) {
-      const serverArgs = pkg ? server.args.slice(pkg.argIndex + 1) : server.args;
+      const serverArgs = pkg ? pkg.args.slice(pkg.argIndex + 1) : server.args;
       for (const arg of serverArgs) if (!arg.startsWith("-") && isBroadPath(arg)) broad.add(arg);
       for (const value of Object.values(server.env)) {
         for (const part of value.split(/[,;]/)) if (isBroadPath(part)) broad.add(part.trim());

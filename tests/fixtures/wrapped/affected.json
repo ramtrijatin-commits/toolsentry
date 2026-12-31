@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sh-vulnerable": { "command": "sh", "args": ["-c", "uvx mcp-atlassian==0.23.0"] },
+    "zsh-vulnerable": { "command": "zsh", "args": ["-c", "cd app && exec uvx 'mcp-atlassian==0.23.0'"] },
+    "bash-unversioned": { "command": "bash", "args": ["-lc", "uvx mcp-atlassian"] },
+    "dash-unpinned": { "command": "dash", "args": ["-c", "npx -y some-mcp-server"] },
+    "env-unpinned": { "command": "env", "args": ["LOG_LEVEL=debug", "npx", "-y", "some-mcp-server"] },
+    "sudo-unpinned": { "command": "sudo", "args": ["-u", "mcp", "npx", "-y", "some-mcp-server"] },
+    "exec-unpinned": { "command": "exec", "args": ["npx", "-y", "some-mcp-server"] }
+  }
+}
