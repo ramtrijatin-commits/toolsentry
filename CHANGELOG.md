@@ -87,6 +87,10 @@ changes; they are called out under **Changed** or **Removed**.
   the latest 24, and 26, and fails if that warning appears.
 
 ### Fixed
+- **Package rules now see through wrappers (#50).** A server launched as `sh -c "uvx pkg"`, or behind
+  `bash -lc`, `zsh`, `dash`, `env VAR=x`, `sudo` or `exec`, was skipped by the rules that look at the
+  launched package. MCP-05, MCP-06, MCP-07, MCP-13 and MCP-14 now check it, so **configs that were clean
+  can gain findings**. Scripts are split into words, never run; anything ambiguous is left alone.
 - **`start` on a busy port** printed Node's raw `Unhandled 'error' event … EADDRINUSE` crash. It
   now prints one line with the port and how to choose another (`--port` / `PORT`) and exits `2`.
   Permission (`EACCES`), unknown-address and unresolvable-host errors get the same treatment.
