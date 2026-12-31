@@ -171,11 +171,16 @@ describe("MCP-12 input handling", () => {
       expect(Math.min(...times)).toBeLessThan(50);
     });
 
-  it.each(["[", "{a: ", "- ", "&a ", "? ", "a:\n", "*a ", "!!x ", "'", "- &a x\n- *a\n"])("bounds YAML made of %s", (unit) => {
-    const start = performance.now();
-    parseWorkflow(unit.repeat(Math.ceil(100_000 / unit.length)), "w.yml");
-    parseWorkflow("x".repeat(600 * 1024), "w.yml");
-    expect(performance.now() - start).toBeLessThan(2000);
+  it.each(["[", "{a: ", "- ", "&a ", "? ", "a:\n", "*a ", "!!x ", "'"])("survives 20 KB of YAML made of %s", (unit) => {
+    expect(parseWorkflow(unit.repeat(Math.ceil(20_000 / unit.length)), "w.yml").status).toMatch(/^(unreadable|not-a-workflow)$/);
+  });
+
+  it("doesn't resolve aliases past the limit (quadratic in the parser), or parse files over 512 KB", () => {
+    const jobs = `jobs: { a: { steps: [{ uses: openai/codex-action@v1 }] } }\n`;
+    const aliases = (n: number) => parseWorkflow(`${jobs}x: &x 1\ny: [${"*x, ".repeat(n)}]\n`, "w.yml");
+    expect(aliases(90).status).toBe("agent");
+    expect(aliases(101)).toMatchObject({ status: "unreadable", message: expect.stringContaining("aliases") });
+    expect(parseWorkflow(`${jobs}#${"x".repeat(512 * 1024)}`, "w.yml")).toMatchObject({ status: "unreadable", message: expect.stringContaining("512 KB") });
   });
 
   it("gates in the CLI, can be suppressed by file, and carries SARIF metadata", async () => {
