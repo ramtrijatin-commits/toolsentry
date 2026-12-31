@@ -300,7 +300,7 @@ the 2026 static attack surface.
   CLAUDE.md (like this repo's) → no finding; symlinks pointing outside the scan root are not followed.
 
 ### TS-10b · Code and secret exfiltration steps in skills (MCP-11)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-10a
+- **Priority:** P1 · **Status:** in-progress (#55) · **Depends on:** TS-10a
 - Split from TS-10 to keep each PR near 400 lines; the scope is Muse's amendment, unchanged.
 - **Amendment 2026-12-17 (Muse, issue #31): dangerous imperatives in skills.** Also detect
   instructions in skills/instruction files that move code or secrets off the machine: adding a
