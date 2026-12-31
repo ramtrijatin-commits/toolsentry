@@ -333,7 +333,7 @@ the 2026 static attack surface.
 - **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean.
 
 ### TS-12 · `--format markdown` summary for PR comments
-- **Priority:** P2 · **Status:** ready
+- **Priority:** P2 · **Status:** in-progress (#56)
 - **Files touched:** `src/cli/report.ts`, `src/cli/index.ts`, tests, `README.md`.
 - **Acceptance criteria:** output ≤ 65 000 chars (GitHub comment limit) with truncation notice;
   secrets never appear (uses `redact()`); snapshot test.
