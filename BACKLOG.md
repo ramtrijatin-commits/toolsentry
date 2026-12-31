@@ -289,7 +289,7 @@ the 2026 static attack surface.
   IOC list lives in one data file with a `source` URL per entry.
 
 ### TS-10a · Skills & instruction-file poisoning (MCP-11, Critical/High)
-- **Priority:** P1 · **Status:** in-progress (#48) · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** done (#48) · **Depends on:** TS-04
 - **Rationale:** `SKILL.md` and always-loaded files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`,
   `.cursor/rules/*`, `.github/copilot-instructions.md`) are read by agents every session; hidden
   Unicode (incl. Tag block) and concealment imperatives were found in the wild in 2026.
