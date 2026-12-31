@@ -229,6 +229,20 @@ jobs:
 
 Other CI systems: run `npx toolsentry@0.1.0 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
 
+### Pull request comment
+
+`--format markdown` prints the score, the findings and any suppressions as GitHub-flavoured Markdown:
+
+```bash
+toolsentry scan . --format markdown --no-save > toolsentry.md
+gh pr comment "$PR_NUMBER" --body-file toolsentry.md   # needs pull-requests: write
+```
+
+- The output is at most 65,000 characters, to fit GitHub's comment limit. The least severe findings are cut first, and a notice says how many are missing.
+- Names and text from the scanned files are shown as code, so they can't add links, images or @mentions to your comment. Recognisable secrets are masked.
+- The exit codes are the same as for other scans, so with `--fail-on` the first command can stop your script before it posts.
+- `GITHUB_TOKEN` is read-only for pull requests from forks. Don't switch to `pull_request_target` to get around that.
+
 ---
 
 ## toolsentry vs. commercial agent-security platforms
@@ -263,6 +277,7 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
                              (repeatable, max 32), e.g. --exclude 'tests/fixtures/**'
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
+  --format markdown          Summary to post as a pull request comment
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low (any case)
   --config <path>            Policy file to use instead of ./toolsentry.config.json
   --no-save                  Don't record the scan in local history

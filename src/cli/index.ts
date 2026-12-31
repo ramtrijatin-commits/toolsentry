@@ -34,6 +34,7 @@ import { exceedsThreshold, toSarif } from "../core/scorer.js";
 import { createDatabase, type Database } from "../db/index.js";
 import { VERSION } from "../version.js";
 import { examplesHelp } from "./examples.js";
+import { MAX_MARKDOWN_CHARS, renderMarkdown } from "./markdown.js";
 import { renderHistory, renderScan } from "./report.js";
 import { listenErrorMessage, listensLocallyOnly, resolveListenAddress, serverUrl, START_SETTINGS_HELP } from "./start.js";
 
@@ -42,6 +43,7 @@ const EXIT_ERROR = 2;
 /** CLI flag names, as the user types them, for the option keys Commander produces. */
 const FLAG_NAMES: Readonly<Record<string, string>> = {
   failOn: "--fail-on",
+  format: "--format",
   maxDepth: "--max-depth",
   exclude: "--exclude",
   config: "--config",
@@ -52,6 +54,13 @@ const quoteValue = quoteInput;
 
 /** `--fail-on`: one of the severities, case-insensitively (`HIGH` → `high`), with a suggested fix. */
 const failOnFlagSchema = severityInputSchema("--fail-on high");
+
+/** `--format`: Markdown only; JSON and SARIF have flags of their own. */
+const formatFlagSchema = z
+  .string()
+  .refine((raw) => raw.trim().toLowerCase() === "markdown", {
+    error: (issue) => `must be markdown (got ${quoteValue(issue.input)}). For other formats use --json or --sarif`,
+  });
 
 /**
  * A whole-number flag in [min, max]. Digits only: no `NaN`, no `1.5`, and no
@@ -71,6 +80,7 @@ const scanOptionsSchema = z
   .object({
     json: z.boolean().optional(),
     sarif: z.boolean().optional(),
+    format: formatFlagSchema.optional(),
     failOn: failOnFlagSchema.optional(),
     save: z.boolean().default(true),
     recursive: z.boolean().optional(),
@@ -78,7 +88,8 @@ const scanOptionsSchema = z
     exclude: z.array(excludePatternSchema).max(MAX_EXCLUDE_PATTERNS, `at most ${MAX_EXCLUDE_PATTERNS} patterns`).optional(),
     config: z.string().min(1, "must not be empty").optional(),
   })
-  .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif can't be used together; pass only one of them" });
+  .refine((o) => !(o.json && o.sarif), { message: "--json and --sarif can't be used together; pass only one of them" })
+  .refine((o) => !(o.format && (o.json || o.sarif)), { message: "--format can't be used together with --json or --sarif; pass only one of them" });
 
 const historyOptionsSchema = z.object({
   limit: wholeNumberFlag(1, 500).default(20),
@@ -140,7 +151,7 @@ function describeOptionIssue(issue: z.core.$ZodIssue, raw: unknown): string {
   const [key, index] = issue.path;
   if (typeof key !== "string") return issue.message;
   const flag = FLAG_NAMES[key] ?? `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
-  if (key === "failOn") return `${flag} ${issue.message}`;
+  if (key === "failOn" || key === "format") return `${flag} ${issue.message}`;
   if (typeof index === "number") {
     const values = (raw as Record<string, unknown> | null)?.[key];
     const value = Array.isArray(values) ? values[index] : undefined;
@@ -211,6 +222,7 @@ program
   .argument("[path]", "directory, config file, tool-definition JSON, or `-` for stdin", ".")
   .option("--json", "print the full result as JSON")
   .option("--sarif", "print a SARIF 2.1.0 log (for GitHub Code Scanning)")
+  .option("--format <format>", `markdown: print a summary to post as a pull request comment (at most ${MAX_MARKDOWN_CHARS} characters)`)
   .option("--fail-on <severity>", "exit 1 if any finding is at or above: critical | high | medium | low (any case)")
   .option("-r, --recursive", "also search subdirectories (skips node_modules, .git, dist, …)")
   .option("--max-depth <n>", `maximum subdirectory depth with --recursive (default ${DEFAULT_MAX_DEPTH})`)
@@ -277,6 +289,8 @@ program
       console.log(JSON.stringify(toSarif(result.findings, { version: VERSION, errors: result.inventory.errors }), null, 2));
     } else if (options.json) {
       console.log(JSON.stringify(result, null, 2));
+    } else if (options.format) {
+      console.log(renderMarkdown(result));
     } else {
       if (loaded) console.log(`\nPolicy: ${loaded.path}`);
       console.log(renderScan(result));

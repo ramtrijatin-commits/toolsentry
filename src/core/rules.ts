@@ -240,6 +240,23 @@ export function redact(value: string): string {
   return `${prefix}****** (${value.length} chars, redacted)`;
 }
 
+const SECRETS_IN_TEXT: readonly RegExp[] = [
+  // The key itself follows the header that identifies it.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?!-----END)[\s\S])*(?:-----END [A-Z ]*PRIVATE KEY-----)?/g,
+  ...SECRET_PATTERNS.map(([, re]) => new RegExp(re.source, `${re.flags}g`)),
+  // Secrets cut short by a quoted snippet ("ghp_abc…"), too short for the patterns above.
+  /\b(?:AKIA|ASIA|gh[pousr]_|github_pat_|sk-|xox[abposr]-|[sr]k_(?:live|test)_|AIza|eyJ|Bearer\s)[\w.~+/=-]*…/gi,
+  /:\/\/[^\s:/@]+:[^\s@/]*…/g,
+];
+
+/**
+ * Masks every recognisable secret inside a longer text, for output that is
+ * published. Run it on bounded input: some patterns take quadratic time.
+ */
+export function redactSecrets(text: string): string {
+  return SECRETS_IN_TEXT.reduce((out, re) => out.replace(re, (secret) => redact(secret)), text);
+}
+
 function literalPart(value: string): string {
   return value.replace(ENV_REFERENCE, "").trim();
 }
