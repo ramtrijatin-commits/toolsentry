@@ -93,6 +93,8 @@ export interface ScanResult {
     readonly agentConfigCount: number;
     /** Skills, their companion files and instruction files assessed. */
     readonly instructionFileCount: number;
+    /** GitHub Actions workflows that run an AI agent. */
+    readonly workflowCount: number;
     readonly servers: Array<{ name: string; transport: string; source: string; toolCount: number }>;
     readonly errors: DiscoveredInventory["errors"];
   };
@@ -145,8 +147,8 @@ export class Engine {
     const overrides = options.rules ?? {};
     const activeRules = enabledRules(this.rules, overrides);
     let findings = applySeverityOverrides(runRules(inventory, activeRules), overrides);
-    const assessed = inventory.servers.length > 0 || inventory.agentConfigs.length > 0 || inventory.instructionFiles.length > 0;
-    // With no servers, agent configs or instruction files nothing was assessed, so "matched nothing" would be noise.
+    const assessed = inventory.servers.length > 0 || inventory.agentConfigs.length > 0 || inventory.instructionFiles.length > 0 || inventory.workflows.length > 0;
+    // With no servers, agent configs, instruction files or workflows nothing was assessed, so "matched nothing" would be noise.
     if (options.suppressions && options.suppressions.length > 0 && assessed) {
       findings = applySuppressions(findings, options.suppressions, {
         root: scanRoot(inventory.target),
@@ -168,6 +170,7 @@ export class Engine {
         toolCount: inventory.servers.reduce((n, s) => n + s.tools.length, 0),
         agentConfigCount: inventory.agentConfigs.length,
         instructionFileCount: inventory.instructionFiles.length,
+        workflowCount: inventory.workflows.length,
         servers: inventory.servers.map((s) => ({
           name: s.name,
           transport: s.transport,
@@ -179,7 +182,7 @@ export class Engine {
       createdAt: new Date().toISOString(),
     };
 
-    // A scan that found no servers, agent configs or instruction files has nothing to grade; recording it as
+    // A scan that found no servers, agent configs, instruction files or workflows has nothing to grade; recording it as
     // 100/A in history would read as a clean pass.
     if (!this.database || options.persist === false || !assessed) return result;
     const id = await this.persist(result);

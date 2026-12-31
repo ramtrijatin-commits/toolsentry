@@ -3,8 +3,8 @@
  * mapped to the OWASP MCP Top 10, the OWASP Top 10 for Agentic Applications
  * (2026), the OWASP Top 10 for LLM Applications (2025) and CWE.
  *
- * Every rule is a pure function of one `DiscoveredServer`, `AgentConfig` or
- * `InstructionFile` and the inventory's tool names: no network, no randomness, so
+ * Every rule is a pure function of one `DiscoveredServer`, `AgentConfig`,
+ * `InstructionFile` or `Workflow` and the inventory's tool names: no network, no randomness, so
  * the same input always yields the same findings. Secret
  * values are NEVER copied into findings verbatim — see `redact()`.
  */
@@ -21,6 +21,7 @@ import { unwrapLaunch } from "./launch.js";
 import type { OwaspMapping } from "./owasp.js";
 import { inspectCommand } from "./shell-command.js";
 import { detectShadowing, findCollisions, indexTools, nameTokens, ownTools, type ToolIndex } from "./shadowing.js";
+import type { Workflow } from "./workflows.js";
 
 export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
 export type Severity = z.infer<typeof severitySchema>;
@@ -68,6 +69,8 @@ export interface Rule {
   checkAgentConfig?(config: AgentConfig): Draft[];
   /** For rules about skills and instruction files rather than MCP servers. */
   checkInstructions?(file: InstructionFile): Draft[];
+  /** For rules about GitHub Actions workflows. */
+  checkWorkflow?(workflow: Workflow): Draft[];
 }
 
 // ==========================================================================
@@ -807,6 +810,43 @@ const instructionPoisoning: Rule = {
 };
 
 // ==========================================================================
+// MCP-12 Unsafe AI-agent GitHub Actions workflow
+// ==========================================================================
+
+const codeList = (values: readonly string[]) => values.map((v) => `\`${printable(v)}\``).join(", ");
+
+const unsafeAgentWorkflow: Rule = {
+  id: "MCP-12",
+  severity: "critical",
+  title: "Unsafe AI-agent GitHub Actions workflow",
+  description:
+    "A GitHub Actions job runs an AI agent on text that people without write access can send, such as an issue or pull request title. Reported when such an event starts a job that uses secrets, or when that text is pasted into the agent's prompt or a shell script with `${{ … }}`. An attacker can then make the agent or the script leak the job's secrets.",
+  remediation:
+    "Run the agent on `pull_request`, which gives forks no secrets, or start it by hand (`workflow_dispatch`). Pass event text to scripts through `env` and use it as `\"$NAME\"`, and keep it out of prompts. If the event is needed, let only people with write access start the job, then record that decision as a suppression.",
+  owasp: { mcp: ["MCP06:2025", "MCP05:2025", "MCP01:2025"], asi: ["ASI01", "ASI03", "ASI05"], llm: ["LLM01:2025", "LLM02:2025"] },
+  cwe: "CWE-829",
+  check: () => [],
+  checkWorkflow({ untrustedTriggers, jobs }) {
+    return jobs.flatMap((job): Draft[] => {
+      const name = `\`${printable(job.name)}\``;
+      const drafts: Draft[] = job.injections.map(({ into, fields, line }) => ({
+        ...(line !== undefined ? { line } : {}),
+        title: "Untrusted event text in an AI-agent workflow",
+        detail: `Job ${name} pastes ${codeList(fields)} into ${printable(into)}.`,
+      }));
+      if (untrustedTriggers.length > 0 && job.secrets.length > 0) {
+        drafts.unshift({
+          ...(job.line !== undefined ? { line: job.line } : {}),
+          title: "AI agent with secrets on an untrusted trigger",
+          detail: `Job ${name} runs ${codeList(job.agents)} on ${codeList(untrustedTriggers)}, which people without write access can trigger, and uses secrets: ${codeList(job.secrets)}.`,
+        });
+      }
+      return drafts;
+    });
+  },
+};
+
+// ==========================================================================
 // MCP-13 Known-vulnerable MCP server version / MCP-14 version can't be checked
 // ==========================================================================
 
@@ -911,6 +951,7 @@ export const RULES: readonly Rule[] = [
   wildcardBinding,
   agentConfigPersistence,
   instructionPoisoning,
+  unsafeAgentWorkflow,
   knownVulnerable,
   unverifiableVersion,
   toolNameCollision,
@@ -920,7 +961,7 @@ export function getRule(id: string): Rule | undefined {
   return RULES.find((rule) => rule.id === id);
 }
 
-/** Runs every rule against every server, agent config and instruction file; results are sorted most-severe first. */
+/** Runs every rule against every server, agent config, instruction file and workflow; results are sorted most-severe first. */
 export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] = RULES): Finding[] {
   const findings: Finding[] = [];
   const index = indexTools(inventory.servers);
@@ -943,6 +984,7 @@ export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] 
   for (const server of inventory.servers) for (const rule of rules) report(rule, server, rule.check(server, index));
   for (const config of inventory.agentConfigs) for (const rule of rules) report(rule, config, rule.checkAgentConfig?.(config) ?? []);
   for (const file of inventory.instructionFiles) for (const rule of rules) report(rule, file, rule.checkInstructions?.(file) ?? []);
+  for (const workflow of inventory.workflows) for (const rule of rules) report(rule, workflow, rule.checkWorkflow?.(workflow) ?? []);
   return findings.sort(
     (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.ruleId.localeCompare(b.ruleId),
   );
