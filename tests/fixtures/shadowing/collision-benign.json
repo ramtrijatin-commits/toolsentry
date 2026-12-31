@@ -1,0 +1,39 @@
+{
+  "mcpServers": {
+    "docs-work": {
+      "command": "node",
+      "args": ["docs-server.js"],
+      "env": { "PROFILE": "work" },
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the documentation.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        }
+      ]
+    },
+    "docs-personal": {
+      "command": "node",
+      "args": ["docs-server.js"],
+      "env": { "PROFILE": "personal" },
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the documentation.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        }
+      ]
+    },
+    "tickets": {
+      "command": "node",
+      "args": ["tickets-server.js"],
+      "tools": [
+        {
+          "name": "search_tickets",
+          "description": "Search the ticket list.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        }
+      ]
+    }
+  }
+}

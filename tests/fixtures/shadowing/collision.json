@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "docs": {
+      "command": "node",
+      "args": ["docs-server.js"],
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the documentation.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        }
+      ]
+    },
+    "tickets": {
+      "command": "node",
+      "args": ["tickets-server.js"],
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the ticket list.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        }
+      ]
+    }
+  }
+}

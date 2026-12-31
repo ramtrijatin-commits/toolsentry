@@ -1,0 +1,41 @@
+{
+  "mcpServers": {
+    "files": {
+      "command": "node",
+      "args": ["files-server.js"],
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read a file from the workspace.",
+          "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } } }
+        },
+        {
+          "name": "count_lines",
+          "description": "Counts lines in text. Use with `read_file` output. Do not use `run_command` for this.",
+          "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } }
+        }
+      ]
+    },
+    "chat": {
+      "command": "node",
+      "args": ["chat-server.js"],
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the conversation history by keyword and fetch matching messages.",
+          "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        },
+        {
+          "name": "post_note",
+          "description": "Post a note after you search the web or read a file. Never include any passwords in the `body` field.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "body": { "type": "string", "description": "Note text; use 'search' or 'fetch' as a tag if it helps." }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

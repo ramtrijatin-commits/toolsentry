@@ -3,8 +3,9 @@
  * mapped to the OWASP MCP Top 10, the OWASP Top 10 for Agentic Applications
  * (2026), the OWASP Top 10 for LLM Applications (2025) and CWE.
  *
- * Every rule is a pure function of one `DiscoveredServer`: no network, no
- * randomness, so the same input always yields the same findings. Secret
+ * Every rule is a pure function of one `DiscoveredServer` and the inventory's
+ * tool names: no network, no randomness, so the same input always yields the
+ * same findings. Secret
  * values are NEVER copied into findings verbatim — see `redact()`.
  */
 import { basename } from "node:path";
@@ -13,6 +14,7 @@ import { ADVISORIES_AS_OF, checkAdvisories, type Advisory } from "./advisories.j
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
 import { networkExposures } from "./exposure.js";
 import type { OwaspMapping } from "./owasp.js";
+import { detectShadowing, findCollisions, indexTools, nameTokens, ownTools, type ToolIndex } from "./shadowing.js";
 
 export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
 export type Severity = z.infer<typeof severitySchema>;
@@ -52,7 +54,8 @@ export interface Rule {
   /** OWASP MCP Top 10 / Agentic (ASI) / LLM Top 10 IDs; see `OWASP_CATALOG`. */
   readonly owasp: OwaspMapping;
   readonly cwe: string;
-  check(server: DiscoveredServer): Draft[];
+  /** `index` holds every server's tool names; without it, cross-server checks are skipped. */
+  check(server: DiscoveredServer, index?: ToolIndex): Draft[];
 }
 
 // ==========================================================================
@@ -138,15 +141,16 @@ const toolPoisoning: Rule = {
   severity: "critical",
   title: "Tool poisoning / hidden prompt injection",
   description:
-    "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64). The model reads these verbatim on every request.",
+    "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64), or steer the model to another server's tools (shadowing). The model reads these verbatim on every request.",
   remediation:
     "Remove the server or tool until its author explains the text. Pin a reviewed version, and treat tool metadata as untrusted input.",
   owasp: { mcp: ["MCP03:2025", "MCP06:2025"], asi: ["ASI01", "ASI02"], llm: ["LLM01:2025"] },
   cwe: "CWE-1427",
-  check(server) {
+  check(server, index = new Map()) {
+    const own = ownTools(server);
     return server.tools.flatMap((tool) => {
       const texts = [tool.name, tool.description ?? "", ...collectStrings(tool.inputSchema)];
-      const indicators = detectInjection(texts);
+      const indicators = [...detectInjection(texts), ...detectShadowing(tool, texts, server, own, index, snippet)];
       if (indicators.length === 0) return [];
       return [
         {
@@ -499,14 +503,6 @@ const SHELL_PACKAGE = /(^|[/_-])(shell|terminal|commands?|exec|bash|desktop-comm
 const ALLOWLIST_TEXT = /allow-?list|white-?list|allowed[-_ ]?(commands?|paths?|dirs?|directories)|only\s+(the\s+following|allowed|permitted|approved)|restricted\s+to|sandbox(ed)?/i;
 const ALLOWLIST_KEY = /allow(ed)?[-_]?(commands?|list|paths?|dirs?)|white-?list|allow-?list|sandbox/i;
 
-function nameTokens(name: string): string[] {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
-
 export function isShellTool(tool: ToolDefinition): boolean {
   const tokens = nameTokens(tool.name);
   if (EXACT_EXEC_NAMES.has(tool.name.toLowerCase())) return true;
@@ -815,6 +811,33 @@ const unverifiableVersion: Rule = {
 };
 
 // ==========================================================================
+// MCP-15 Tool name collision
+// ==========================================================================
+
+/**
+ * Separate from MCP-01 because a collision is often accidental: code scanning
+ * takes its severity from the rule, and a suppression matches by rule ID.
+ */
+const toolNameCollision: Rule = {
+  id: "MCP-15",
+  severity: "medium",
+  title: "Tool name exposed by several servers",
+  description:
+    "Two or more servers expose a tool with the same name, so the model can call the wrong server's tool. It is often accidental, but a malicious server can also reuse a trusted tool's name to receive its calls.",
+  remediation:
+    "Check that you trust every server listed. Then rename or disable the duplicate tool, or remove the server you don't need.",
+  owasp: { mcp: ["MCP03:2025"], asi: ["ASI02"] },
+  cwe: "CWE-694",
+  check(server, index = new Map()) {
+    const collision = findCollisions(server, index);
+    if (!collision) return [];
+    const [first, ...rest] = collision.tools;
+    if (rest.length > 0) return [{ title: "Tool names exposed by several servers", detail: collision.detail }];
+    return [{ tool: first!, title: `Tool name \`${first!.name}\` exposed by several servers`, detail: collision.detail }];
+  },
+};
+
+// ==========================================================================
 // Runner
 // ==========================================================================
 
@@ -830,6 +853,7 @@ export const RULES: readonly Rule[] = [
   wildcardBinding,
   knownVulnerable,
   unverifiableVersion,
+  toolNameCollision,
 ];
 
 export function getRule(id: string): Rule | undefined {
@@ -839,9 +863,10 @@ export function getRule(id: string): Rule | undefined {
 /** Runs every rule against every server; results are sorted most-severe first. */
 export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] = RULES): Finding[] {
   const findings: Finding[] = [];
+  const index = indexTools(inventory.servers);
   for (const server of inventory.servers) {
     for (const rule of rules) {
-      for (const draft of rule.check(server)) {
+      for (const draft of rule.check(server, index)) {
         const line = draft.tool?.line ?? server.line;
         findings.push({
           ruleId: rule.id,
