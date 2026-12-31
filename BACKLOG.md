@@ -288,7 +288,7 @@ the 2026 static attack surface.
   repo's own `.claude/settings.json` scans clean; JSONC with comments/trailing commas parses;
   IOC list lives in one data file with a `source` URL per entry.
 
-### TS-10 · Skills & instruction-file poisoning (MCP-11, Critical/High)
+### TS-10a · Skills & instruction-file poisoning (MCP-11, Critical/High)
 - **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
 - **Rationale:** `SKILL.md` and always-loaded files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`,
   `.cursor/rules/*`, `.github/copilot-instructions.md`) are read by agents every session; hidden
@@ -298,6 +298,10 @@ the 2026 static attack surface.
 - **Files touched:** `src/core/discovery.ts`, `src/core/rules.ts`, fixtures, tests, `README.md`.
 - **Acceptance criteria:** Tag-character payload in `SKILL.md` → Critical with line number; a normal
   CLAUDE.md (like this repo's) → no finding; symlinks pointing outside the scan root are not followed.
+
+### TS-10b · Code and secret exfiltration steps in skills (MCP-11)
+- **Priority:** P1 · **Status:** ready · **Depends on:** TS-10a
+- Split from TS-10 to keep each PR near 400 lines; the scope is Muse's amendment, unchanged.
 - **Amendment 2026-12-17 (Muse, issue #31): dangerous imperatives in skills.** Also detect
   instructions in skills/instruction files that move code or secrets off the machine: adding a
   git remote, `git push --all` / `--tags` to an unknown host, credential or Markdown-image
@@ -419,7 +423,7 @@ Goal: verify what servers *actually* expose, and detect post-approval changes (r
 - **Acceptance criteria:** migration applies on an existing v0.1 database without data loss (test with a fixture DB).
 
 ### TS-19 · Persistent agent-memory store scanning
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-10
+- **Priority:** P1 · **Status:** ready · **Depends on:** TS-10a
 - **Rationale:** threat 4 — injected instructions that persist in memory stores across sessions.
 - **Scope:** locate file-backed memory used by configured memory servers (e.g. a server's documented
   memory-file env var) and known agent memory files; scan entries with MCP-01 detectors. File-backed

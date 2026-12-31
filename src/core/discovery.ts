@@ -13,12 +13,17 @@
  *   - `{ "hooks" / "permissions": { ... } }` Claude Code `.claude/settings.json`
  *   - `{ "tasks": [ ... ] }`                 VS Code `.vscode/tasks.json`
  *
+ * Skills and instruction files (`SKILL.md`, `CLAUDE.md`, …) are collected as
+ * text; see `instruction-files.ts`.
+ *
  * Config files may be JSONC (comments + trailing commas), as VS Code allows.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { AGENT_CONFIG_PATHS, agentConfigSchema, isAgentConfigPath, parseAgentConfig } from "./agent-config.js";
+import { InstructionCollector, isInstructionPath } from "./instruction-files.js";
+import { instructionFileSchema } from "./instructions.js";
 
 export const transportSchema = z.enum(["stdio", "sse", "streamable-http"]);
 export type Transport = z.infer<typeof transportSchema>;
@@ -79,6 +84,8 @@ export const discoveredInventorySchema = z.object({
   servers: z.array(discoveredServerSchema),
   /** Claude Code settings and VS Code tasks (MCP-10). */
   agentConfigs: z.array(agentConfigSchema),
+  /** Skills, their companion files and always-loaded instruction files (MCP-11). */
+  instructionFiles: z.array(instructionFileSchema),
   errors: z.array(discoveryErrorSchema),
 });
 export type DiscoveredInventory = z.infer<typeof discoveredInventorySchema>;
@@ -287,14 +294,16 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
     throw new Error(`Path not found: ${targetPath}`);
   }
 
-  const inventory: DiscoveredInventory = { target, sources: [], servers: [], agentConfigs: [], errors: [] };
+  const inventory: DiscoveredInventory = { target, sources: [], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
   if (!statSync(target).isDirectory()) {
-    scanFile(inventory, target, true);
+    if (isInstructionPath(target)) new InstructionCollector(inventory, dirname(target)).addTarget(target);
+    else scanFile(inventory, target, true);
     return inventory;
   }
 
   const maxDepth = options.recursive ? (options.maxDepth ?? DEFAULT_MAX_DEPTH) : 0;
   const isExcluded = createExcluder(target, options.exclude);
+  const instructions = new InstructionCollector(inventory, target, isExcluded);
   const seen = new Set<string>();
   let visited = 0;
   const queue: Array<{ dir: string; depth: number }> = [{ dir: target, depth: 0 }];
@@ -312,6 +321,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
       seen.add(file);
       scanFile(inventory, file, true);
     }
+    instructions.visit(dir);
     if (!options.recursive) continue;
 
     let entries;
@@ -382,7 +392,7 @@ function scanFile(inventory: DiscoveredInventory, file: string, expected: boolea
 
 /** Parse JSON / JSONC text and normalize it. A syntax error is a blocking `error`. */
 export function discoverFromText(text: string, source = "inline"): DiscoveredInventory {
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
   if (text.trim() === "" || text.trim() === "﻿") {
     inventory.errors.push({
       source,
@@ -422,7 +432,7 @@ export function discoverFromJson(
   text?: string,
 ): DiscoveredInventory {
   const lines = text ? new LineLocator(text) : undefined;
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
 
   const serverMaps = findServerMaps(json);
   for (const map of serverMaps) {
@@ -591,6 +601,7 @@ function mergeInto(into: DiscoveredInventory, from: DiscoveredInventory): void {
   into.sources.push(...from.sources);
   into.servers.push(...from.servers);
   into.agentConfigs.push(...from.agentConfigs);
+  into.instructionFiles.push(...from.instructionFiles);
   into.errors.push(...from.errors);
 }
 

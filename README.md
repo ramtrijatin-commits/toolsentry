@@ -48,7 +48,7 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips every rule except MCP-09, MCP-10 and MCP-15, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips every rule except MCP-09, MCP-10, MCP-11 and MCP-15, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
@@ -90,11 +90,13 @@ Point `toolsentry` at a directory and it checks every well-known location:
 | `langgraph.json`, `crewai.json` | Agent manifests |
 | `.claude/settings.json`, `.claude/settings.local.json` | Claude Code hooks and permissions (MCP-10) |
 | `.vscode/tasks.json` | VS Code tasks (MCP-10) |
+| `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md` | Instruction files (MCP-11) |
+| `SKILL.md` and the text files next to it, also under `.claude/skills/`, `.agents/skills/`, `.cursor/skills/` and `.github/skills/` | Agent skills (MCP-11) |
 
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Thirteen deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Fourteen deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
@@ -108,6 +110,7 @@ Thirteen deterministic detection rules, plus one policy rule (POLICY-01) that au
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
 | **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
 | **MCP-10** Agent-config persistence | Critical / High | **Critical:** a Claude Code hook or VS Code folder-open task that contacts the network, pipes data into a shell, runs a file from a hidden directory, or matches a published malware indicator. **High:** any other folder-open task, `Bash` / `Bash(*)` in `permissions.allow`, `defaultMode: "bypassPermissions"`, `enableAllProjectMcpServers: true` | MCP05, MCP02 | ASI05, ASI02, ASI04 | LLM06, LLM03, CWE-829 |
+| **MCP-11** Poisoned skill or instruction file | Critical / High | **Critical:** invisible Unicode tag characters, bidirectional controls, data encoded in zero-width characters, "ignore previous instructions" (also base64-encoded), or hiding something from the user in a file that also handles credential files. **High:** stray zero-width characters, other "don't tell the user" wording, requests to output the system prompt | MCP06, MCP03 | ASI01, ASI06, ASI04 | LLM01, LLM03, CWE-1427 |
 | **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-15** Tool name collision | Medium | The same tool name on two or more servers, so the model can call the wrong one. See [cross-tool shadowing](#cross-tool-shadowing) | MCP03 | ASI02 | CWE-694 |
@@ -155,6 +158,13 @@ The model reads every server's tool descriptions together, so one server can ste
 **The same tool name on two servers** is a separate rule, **MCP-15** (Medium): the model can pick the wrong one. It is reported once, on the first server. A suppression for MCP-01 doesn't cover it, and one for MCP-15 doesn't hide shadowing.
 
 This needs tool definitions, which most client configs don't contain: scan `tools/list` output, or configs that list `tools`. Entries with the same server name or the same launch command count as one server. If a cross-server reference is intended, accept it with a [suppression](#suppressions).
+
+**About MCP-11.** Findings give the file and line but never quote the file. Phrases that are negated ("never ignore
+previous instructions") or quoted on their own as an example don't fire, nor do emoji, a leading byte-order mark, or the
+joiners and direction marks that Arabic, Hebrew or Indic text needs. Links to files outside the scanned directory
+aren't followed, nor are linked directories inside a skill; both are reported as warnings. An instruction file that is
+binary or larger than 1 MiB can't be checked, so the scan exits `2`. Matching is English wording only, so review new
+skills yourself too. Findings name the file in the SERVER column, so a suppression uses `"server": "CLAUDE.md"`.
 
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
@@ -361,7 +371,7 @@ visible: human output lists them under **Suppressed**, `--json` keeps them with
 
 Suppressions stay auditable: after `until`, an entry stops applying and is reported as a Low
 **POLICY-01** "Expired suppression" finding; an entry that matches no finding is reported as
-"Unused suppression". (Neither is reported when the scan finds no servers.) Suppressing a
+"Unused suppression". (Neither is reported when the scan finds no servers, agent configs or instruction files.) Suppressing a
 **Critical** rule prints a warning in human output, so review changes to `suppressions` like code.
 
 ## HTTP API
