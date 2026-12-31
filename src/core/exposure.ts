@@ -35,7 +35,15 @@ function canonicalHost(raw: string): string {
   }
 }
 
-const isWildcardIp = (host: string): boolean => ["0.0.0.0", "::", "::ffff:0:0"].includes(canonicalHost(host));
+/** `0.0.0.0` in any spelling the URL parser accepts (`0.0`, `0x0.0.0.0`), without the cost of parsing a URL. */
+const ZERO_IPV4 = /^(?:0+|0x0*)(?:\.(?:0+|0x0*)){1,3}$/i;
+/** The only characters in a spelling of `::` or `::ffff:0.0.0.0`. */
+const ZERO_IPV6 = /^[0fx:.[\]]+$/i;
+
+function isWildcardIp(host: string): boolean {
+  if (!host.includes(":")) return ZERO_IPV4.test(host.replace(/^\[|\]$/g, ""));
+  return host === "::" || (ZERO_IPV6.test(host) && ["::", "::ffff:0:0"].includes(canonicalHost(host)));
+}
 
 function isLoopback(host: string): boolean {
   const canonical = canonicalHost(host);
@@ -101,9 +109,12 @@ function wildcardIn(value: string, kind: NameKind): string | undefined {
   return undefined;
 }
 
+/** Cheap first look, run on every word: zeros joined by dots, `::` or `0:0`, or a reference that may resolve to one. */
+const MAY_BE_WILDCARD = /(?:^|[^\w.])(?:0x?0*\.){1,3}0x?0*(?![\w.])|::|0:0|[$%{]/i;
+
 /** A literal `0.0.0.0` / `::` address whose meaning doesn't come from a setting name. */
 function literalWildcard(value: string): (Address & { shown: string }) | undefined {
-  if (!/[.:]/.test(value)) return undefined; // cheap exit: every IP literal has a dot or a colon
+  if (!MAY_BE_WILDCARD.test(value.slice(0, MAX_VALUE))) return undefined;
   const address = parseAddress(resolveRefs(value));
   return address && isWildcardIp(address.host) ? { ...address, shown: canonicalHost(address.host) } : undefined;
 }
@@ -113,11 +124,14 @@ function literalWildcard(value: string): (Address & { shown: string }) | undefin
 const programName = (token: string): string =>
   (token.split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/\.(cmd|exe|bat)$/, "");
 
+/** Drops one quote at each end; most words have none, so the regex rarely runs. */
+const unquote = (word: string): string => (word.includes('"') || word.includes("'") ? word.replace(/^["']|["']$/g, "") : word);
+
 /** Command plus args, with `sh -c "<script>"` scripts split into words. */
 function commandTokens(server: DiscoveredServer): string[] {
   const args = server.args.flatMap((arg, i) =>
     i > 0 && /^(-[a-z]{0,4}c|\/c|-command)$/i.test(server.args[i - 1]!) && /\s/.test(arg)
-      ? arg.split(/[\s;&|]+/).filter(Boolean).map((word) => word.replace(/^["']|["']$/g, ""))
+      ? arg.split(/[\s;&|]+/).filter(Boolean).map(unquote)
       : [arg],
   );
   return [server.command ?? "", ...args];
@@ -126,6 +140,7 @@ function commandTokens(server: DiscoveredServer): string[] {
 const ASSIGNMENT = /^([A-Za-z_]\w{0,63})=/;
 
 function assignment(token: string): [name: string, value: string] | undefined {
+  if (!token.includes("=")) return undefined;
   const m = ASSIGNMENT.exec(token);
   return m ? [m[1]!, token.slice(m[0].length)] : undefined;
 }

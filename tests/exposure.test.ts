@@ -141,6 +141,18 @@ describe("MCP-09 containers", () => {
   });
 });
 
+describe("spellings of the all-interfaces address", () => {
+  it.each(["0.0.0.0", "0.0", "0x0.0.0.0", "00.0.0.0", "[::]", "[0::0]", "[0:0:0:0:0:0:0:0]", "[::ffff:0.0.0.0]"])("%s:80 is one", (host) => {
+    expect(args("serve", `${host}:80`)).toHaveLength(1);
+    expect(args("--host", host)).toHaveLength(1);
+  });
+
+  it.each(["0.0.0.1", "10.0.0.0", "0.0.0.0.1", "0.0.0.0.example.com", "[::1]", "[::ffff:7f00:1]", "[fe80::]"])("%s:80 is not", (host) => {
+    expect(args("serve", `${host}:80`)).toEqual([]);
+    expect(args("--host", host)).toEqual([]);
+  });
+});
+
 describe("MCP-09 output safety and cost", () => {
   it("never echoes a value that isn't an address or port mapping", () => {
     const secret = ["hunter2", "hunter2", "abc"].join("-");
