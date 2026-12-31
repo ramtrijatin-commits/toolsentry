@@ -315,7 +315,7 @@ the 2026 static attack surface.
     IOCs from it may be shipped until a primary source is linked.
 
 ### TS-11a · Unsafe AI-agent GitHub Actions workflows: untrusted triggers and prompt injection (MCP-12)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** in-progress (#54) · **Depends on:** TS-04
 - **Rationale:** "Comment and Control" (2026): PR/issue text hijacked agent actions into leaking secrets.
 - **Scope:** parse `.github/workflows/*.y{a,}ml`; for jobs using a listed AI-agent action: untrusted
   trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion*`) + secrets → Critical;
