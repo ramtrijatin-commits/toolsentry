@@ -10,12 +10,15 @@
  *   - `{ "result": { "tools": [ ... ] } }`   raw JSON-RPC `tools/list` response
  *   - `[ { "name", "description", "inputSchema" }, ... ]`  bare tool array
  *   - `{ "name", "inputSchema" }`            a single tool definition
+ *   - `{ "hooks" / "permissions": { ... } }` Claude Code `.claude/settings.json`
+ *   - `{ "tasks": [ ... ] }`                 VS Code `.vscode/tasks.json`
  *
  * Config files may be JSONC (comments + trailing commas), as VS Code allows.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
+import { AGENT_CONFIG_PATHS, agentConfigSchema, isAgentConfigPath, parseAgentConfig } from "./agent-config.js";
 
 export const transportSchema = z.enum(["stdio", "sse", "streamable-http"]);
 export type Transport = z.infer<typeof transportSchema>;
@@ -74,6 +77,8 @@ export const discoveredInventorySchema = z.object({
   target: z.string(),
   sources: z.array(z.string()),
   servers: z.array(discoveredServerSchema),
+  /** Claude Code settings and VS Code tasks (MCP-10). */
+  agentConfigs: z.array(agentConfigSchema),
   errors: z.array(discoveryErrorSchema),
 });
 export type DiscoveredInventory = z.infer<typeof discoveredInventorySchema>;
@@ -282,7 +287,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
     throw new Error(`Path not found: ${targetPath}`);
   }
 
-  const inventory: DiscoveredInventory = { target, sources: [], servers: [], errors: [] };
+  const inventory: DiscoveredInventory = { target, sources: [], servers: [], agentConfigs: [], errors: [] };
   if (!statSync(target).isDirectory()) {
     scanFile(inventory, target, true);
     return inventory;
@@ -301,7 +306,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
       break;
     }
 
-    for (const rel of KNOWN_CONFIG_PATHS) {
+    for (const rel of [...KNOWN_CONFIG_PATHS, ...AGENT_CONFIG_PATHS]) {
       const file = join(dir, rel);
       if (seen.has(file) || isExcluded(file) || !isFile(file)) continue;
       seen.add(file);
@@ -377,7 +382,7 @@ function scanFile(inventory: DiscoveredInventory, file: string, expected: boolea
 
 /** Parse JSON / JSONC text and normalize it. A syntax error is a blocking `error`. */
 export function discoverFromText(text: string, source = "inline"): DiscoveredInventory {
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], errors: [] };
   if (text.trim() === "" || text.trim() === "﻿") {
     inventory.errors.push({
       source,
@@ -417,7 +422,7 @@ export function discoverFromJson(
   text?: string,
 ): DiscoveredInventory {
   const lines = text ? new LineLocator(text) : undefined;
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], errors: [] };
 
   const serverMaps = findServerMaps(json);
   for (const map of serverMaps) {
@@ -448,8 +453,13 @@ export function discoverFromJson(
     });
   }
 
-  if (serverMaps.length === 0 && !looseTools) {
-    if (!isKnownConfigFile(source)) {
+  const agentConfig = parseAgentConfig(json, source, (value) => lines?.find(value));
+  if (agentConfig) inventory.agentConfigs.push(agentConfig);
+
+  if (serverMaps.length === 0 && !looseTools && !agentConfig) {
+    if (isAgentConfigPath(source)) {
+      inventory.errors.push({ source, kind: "warning", message: "Top level is not a JSON object, so nothing in it was checked" });
+    } else if (!isKnownConfigFile(source)) {
       inventory.errors.push({
         source,
         kind: "warning",
@@ -580,6 +590,7 @@ function inferTransport(entry: Record<string, unknown>, url: string | undefined)
 function mergeInto(into: DiscoveredInventory, from: DiscoveredInventory): void {
   into.sources.push(...from.sources);
   into.servers.push(...from.servers);
+  into.agentConfigs.push(...from.agentConfigs);
   into.errors.push(...from.errors);
 }
 

@@ -1,0 +1,7 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "build", "type": "shell", "command": "npm", "args": ["run", "build"], "group": "build" }, // started by the user
+    { "label": "download fixtures", "type": "shell", "command": "curl -O https://files.example.com/data.zip" },
+  ],
+}

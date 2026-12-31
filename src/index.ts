@@ -3,6 +3,7 @@
  * useful to consume programmatically, e.g. from `ee/` feature loaders.
  */
 export { ConfigError, getConfig, loadConfig, type AppConfig } from "./config.js";
+export { AGENT_CONFIG_PATHS, type AgentConfig } from "./core/agent-config.js";
 export {
   discover,
   discoverFromJson,

