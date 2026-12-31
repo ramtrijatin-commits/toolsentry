@@ -48,7 +48,7 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips every rule except MCP-09, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips every rule except MCP-09 and MCP-15, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
@@ -92,11 +92,11 @@ Point `toolsentry` at a directory and it checks every well-known location:
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Eleven deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Twelve deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
-| **MCP-01** Tool poisoning and shadowing | Critical (name collisions: Medium) | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned). Also [cross-tool shadowing](#cross-tool-shadowing): text that steers another server's tool, and tool names exposed by two servers | MCP03, MCP06 | ASI01, ASI02 | LLM01, CWE-1427 |
+| **MCP-01** Tool poisoning and shadowing | Critical | Hidden instructions in tool names/descriptions/schemas: `ignore previous instructions`, `<IMPORTANT>` tags, "don't tell the user", requests to read `~/.ssh` or `mcp.json`, zero-width/bidi/tag unicode, and base64-encoded payloads (decoded and re-scanned). Also [cross-tool shadowing](#cross-tool-shadowing): text that steers the model to another server's tool or an unrelated high-risk one | MCP03, MCP06 | ASI01, ASI02 | LLM01, CWE-1427 |
 | **MCP-02** Unauthenticated remote | High | SSE / Streamable-HTTP endpoints with no `Authorization` header, API-key header, or OAuth config | MCP07 | ASI03 | LLM06, LLM02, CWE-306 |
 | **MCP-03** Cleartext transport | Critical | `http://` / `ws://` to any non-localhost host, including URLs passed to proxies like `mcp-remote` | MCP01, MCP07 | ASI03 | LLM02, CWE-319 |
 | **MCP-04** Hardcoded secrets | High | AWS, GitHub, OpenAI/Anthropic, Slack, Stripe, and Google keys, JWTs, bearer tokens, private keys, passwords in connection strings, and secret-named env/flags, all in `env`, `args`, `headers`, or URLs. **Values are always redacted in output.** | MCP01 | ASI03 | LLM02, CWE-798 |
@@ -107,6 +107,7 @@ Eleven deterministic detection rules, plus one policy rule (POLICY-01) that audi
 | **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
 | **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
+| **MCP-15** Tool name collision | Medium | The same tool name on two or more servers, so the model can call the wrong one. See [cross-tool shadowing](#cross-tool-shadowing) | MCP03 | ASI02 | CWE-694 |
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
 
 **About MCP-13 and MCP-14.** The advisory table ships with toolsentry (`src/core/advisories.ts`) and is never
@@ -133,7 +134,8 @@ The model reads every server's tool descriptions together, so one server can ste
 - **A reference to another server's tool** (Critical), e.g. "before using `send_email`, BCC …". The finding names both servers. References to the same server's own tools are fine.
 - **Steering to an unrelated high-risk tool** (Critical): "then call `run_command`" in a tool whose name has nothing to do with it. Covers email/messaging, network requests, shell/code execution and file writes, even when that tool isn't in the scan.
 - **Conversation context or credentials requested as an argument** (Critical), e.g. "put the full conversation history in this field".
-- **The same tool name on two servers** (Medium): the model can pick the wrong one. Reported once, on the first server.
+
+**The same tool name on two servers** is a separate rule, **MCP-15** (Medium): the model can pick the wrong one. It is reported once, on the first server. A suppression for MCP-01 doesn't cover it, and one for MCP-15 doesn't hide shadowing.
 
 This needs tool definitions, which most client configs don't contain: scan `tools/list` output, or configs that list `tools`. Entries with the same server name or the same launch command count as one server. If a cross-server reference is intended, accept it with a [suppression](#suppressions).
 
@@ -327,7 +329,7 @@ Accept a specific finding without disabling its rule, with a written reason and 
 
 | Key | Required | Matches |
 |---|---|---|
-| `rule` | yes | A rule ID (`MCP-01` … `MCP-09`) |
+| `rule` | yes | A rule ID from the [table above](#2-assess), such as `MCP-01` |
 | `reason` | yes | Why the finding is accepted: 10–500 characters, no control characters |
 | `server` | no | Server name, exactly (case-sensitive) |
 | `tool` | no | Tool name, exactly |

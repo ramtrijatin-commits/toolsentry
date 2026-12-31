@@ -1,5 +1,6 @@
 /**
- * Cross-tool shadowing and chained-hijack indicators for MCP-01.
+ * Cross-tool shadowing and chained-hijack indicators for MCP-01, and tool name
+ * collisions for MCP-15.
  *
  * A tool description is read by the model next to every other server's tools,
  * so one server can use it to steer another server's tool. These checks compare

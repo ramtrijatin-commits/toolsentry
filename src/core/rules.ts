@@ -141,14 +141,14 @@ const toolPoisoning: Rule = {
   severity: "critical",
   title: "Tool poisoning / hidden prompt injection",
   description:
-    "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64), or steer the model to another server's tools (shadowing). The model reads these verbatim on every request. Two servers exposing the same tool name are reported as Medium.",
+    "Tool names, descriptions or input schemas contain adversarial instructions aimed at the model (instruction overrides, concealment, exfiltration, hidden unicode or base64), or steer the model to another server's tools (shadowing). The model reads these verbatim on every request.",
   remediation:
     "Remove the server or tool until its author explains the text. Pin a reviewed version, and treat tool metadata as untrusted input.",
   owasp: { mcp: ["MCP03:2025", "MCP06:2025"], asi: ["ASI01", "ASI02"], llm: ["LLM01:2025"] },
   cwe: "CWE-1427",
   check(server, index = new Map()) {
     const own = ownTools(server);
-    const drafts: Draft[] = server.tools.flatMap((tool) => {
+    return server.tools.flatMap((tool) => {
       const texts = [tool.name, tool.description ?? "", ...collectStrings(tool.inputSchema)];
       const indicators = [...detectInjection(texts), ...detectShadowing(tool, texts, server, own, index, snippet)];
       if (indicators.length === 0) return [];
@@ -160,17 +160,6 @@ const toolPoisoning: Rule = {
         },
       ];
     });
-    const collision = findCollisions(server, index);
-    if (collision) {
-      const [first, ...rest] = collision.tools;
-      drafts.push({
-        severity: "medium",
-        title: rest.length === 0 ? `Tool name \`${first!.name}\` exposed by several servers` : "Tool names exposed by several servers",
-        detail: collision.detail,
-        ...(rest.length === 0 ? { tool: first } : {}),
-      });
-    }
-    return drafts;
   },
 };
 
@@ -822,6 +811,33 @@ const unverifiableVersion: Rule = {
 };
 
 // ==========================================================================
+// MCP-15 Tool name collision
+// ==========================================================================
+
+/**
+ * Separate from MCP-01 because a collision is often accidental: code scanning
+ * takes its severity from the rule, and a suppression matches by rule ID.
+ */
+const toolNameCollision: Rule = {
+  id: "MCP-15",
+  severity: "medium",
+  title: "Tool name exposed by several servers",
+  description:
+    "Two or more servers expose a tool with the same name, so the model can call the wrong server's tool. It is often accidental, but a malicious server can also reuse a trusted tool's name to receive its calls.",
+  remediation:
+    "Check that you trust every server listed. Then rename or disable the duplicate tool, or remove the server you don't need.",
+  owasp: { mcp: ["MCP03:2025"], asi: ["ASI02"] },
+  cwe: "CWE-694",
+  check(server, index = new Map()) {
+    const collision = findCollisions(server, index);
+    if (!collision) return [];
+    const [first, ...rest] = collision.tools;
+    if (rest.length > 0) return [{ title: "Tool names exposed by several servers", detail: collision.detail }];
+    return [{ tool: first!, title: `Tool name \`${first!.name}\` exposed by several servers`, detail: collision.detail }];
+  },
+};
+
+// ==========================================================================
 // Runner
 // ==========================================================================
 
@@ -837,6 +853,7 @@ export const RULES: readonly Rule[] = [
   wildcardBinding,
   knownVulnerable,
   unverifiableVersion,
+  toolNameCollision,
 ];
 
 export function getRule(id: string): Rule | undefined {

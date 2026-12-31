@@ -62,7 +62,7 @@ describe("shipped examples", () => {
     expect(EXAMPLES_DIR).toBe(example());
   });
 
-  it("the vulnerable example fires every rule except MCP-09", async () => {
+  it("the vulnerable example fires every rule except MCP-09 and MCP-15", async () => {
     const result = await new Engine().scan(example("vulnerable"), { persist: false });
     expect([...new Set(result.findings.map((f) => f.ruleId))].sort()).toEqual(
       ["MCP-01", "MCP-02", "MCP-03", "MCP-04", "MCP-05", "MCP-06", "MCP-07", "MCP-08", "MCP-13", "MCP-14"],
