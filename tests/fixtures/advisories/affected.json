@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "atlassian": { "command": "uvx", "args": ["mcp-atlassian==0.23.0"] },
+    "atlassian-image": { "command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/sooperset/mcp-atlassian:0.23.0"] },
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.8.21", "./src"] },
+    "git": { "command": "uvx", "args": ["--from", "mcp_server_git==2025.7.1", "mcp-server-git"] }
+  }
+}
