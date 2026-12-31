@@ -8,6 +8,13 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **New rule MCP-10 (Critical/High): agent-config persistence and over-broad permissions (TS-09).** Scans now
+  read `.claude/settings.json`, `.claude/settings.local.json` and `.vscode/tasks.json`. Hooks and
+  folder-open tasks that contact the network, pipe into a shell, run files from hidden directories or
+  match a published malware indicator are Critical; other folder-open tasks, unscoped `Bash`,
+  `bypassPermissions` and `enableAllProjectMcpServers` are High. **Projects that were clean before can
+  now fail a gate, and one of these files that can't be parsed exits 2.** `ScanResult.inventory` gains
+  `agentConfigCount`; library `DiscoveredInventory` gains `agentConfigs`.
 - **New rule MCP-09 (High): server exposed on all network interfaces (TS-08).** Flags URLs with host
   `0.0.0.0` / `[::]`, listen settings in args or `env` (`--host 0.0.0.0`, `--bind`, `HOST=0.0.0.0`), and
   `docker run -p` without a loopback prefix. Configs that were clean before can now fail a

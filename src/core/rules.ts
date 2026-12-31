@@ -3,17 +3,20 @@
  * mapped to the OWASP MCP Top 10, the OWASP Top 10 for Agentic Applications
  * (2026), the OWASP Top 10 for LLM Applications (2025) and CWE.
  *
- * Every rule is a pure function of one `DiscoveredServer` and the inventory's
- * tool names: no network, no randomness, so the same input always yields the
- * same findings. Secret
+ * Every rule is a pure function of one `DiscoveredServer` or `AgentConfig` and the
+ * inventory's tool names: no network, no randomness, so the same input always
+ * yields the same findings. Secret
  * values are NEVER copied into findings verbatim — see `redact()`.
  */
 import { basename } from "node:path";
 import { z } from "zod";
 import { ADVISORIES_AS_OF, checkAdvisories, type Advisory } from "./advisories.js";
+import type { AgentConfig, AgentConfigEntry } from "./agent-config.js";
 import type { DiscoveredInventory, DiscoveredServer, ToolDefinition } from "./discovery.js";
 import { networkExposures } from "./exposure.js";
+import { matchIocs } from "./iocs.js";
 import type { OwaspMapping } from "./owasp.js";
+import { inspectCommand } from "./shell-command.js";
 import { detectShadowing, findCollisions, indexTools, nameTokens, ownTools, type ToolIndex } from "./shadowing.js";
 
 export const severitySchema = z.enum(["critical", "high", "medium", "low"]);
@@ -43,6 +46,8 @@ interface Draft {
   tool?: ToolDefinition;
   /** Overrides the rule's severity for this finding. */
   severity?: Severity;
+  /** Line of the offending entry, when it is neither the tool nor the server. */
+  line?: number;
 }
 
 export interface Rule {
@@ -56,6 +61,8 @@ export interface Rule {
   readonly cwe: string;
   /** `index` holds every server's tool names; without it, cross-server checks are skipped. */
   check(server: DiscoveredServer, index?: ToolIndex): Draft[];
+  /** For rules about agent settings files rather than MCP servers. */
+  checkAgentConfig?(config: AgentConfig): Draft[];
 }
 
 // ==========================================================================
@@ -749,6 +756,71 @@ export function localOriginNotes(inventory: DiscoveredInventory): ScanNote[] {
 }
 
 // ==========================================================================
+// MCP-10 Agent-config persistence & over-broad permissions
+// ==========================================================================
+
+/** Text from the scanned file, made safe to print: no control or invisible characters, bounded length. */
+function printable(text: string): string {
+  const clean = visible(text.slice(0, 120)).replace(/[\x00-\x1F\x7F-\x9F`]/g, " ");
+  return text.length > 120 ? `${clean}…` : clean;
+}
+
+/** Why a command is dangerous. Never quotes the whole command, which may hold credentials. */
+function commandDangers({ kind, values }: AgentConfigEntry): string[] {
+  const dangers = new Set<string>();
+  for (const value of values) {
+    for (const ioc of matchIocs(value)) {
+      dangers.add(`matches \`${ioc.value}\`, a published indicator of the ${ioc.campaign} malware (${ioc.source})`);
+    }
+    // Tasks the user starts are judged on indicators only: downloading is what many of them are for.
+    if (kind === "manual") continue;
+    const risks = inspectCommand(value);
+    for (const shell of risks.pipedShell) dangers.add(`pipes data into \`${shell}\``);
+    // Credential helpers and status lines normally call a service or live in `~/.claude`.
+    if (kind === "setting") continue;
+    for (const program of risks.network) dangers.add(`contacts the network with \`${program}\``);
+    for (const file of risks.hiddenFiles) dangers.add(`runs \`${printable(file)}\` from a hidden directory`);
+  }
+  return [...dangers];
+}
+
+const GRANTS: Readonly<Record<string, string>> = {
+  "permissions.allow": "lets the agent run any shell command without asking",
+  "permissions.defaultMode": "turns off permission prompts",
+  enableAllProjectMcpServers: "approves every MCP server a project declares, including ones added later",
+};
+
+const agentConfigPersistence: Rule = {
+  id: "MCP-10",
+  severity: "high",
+  title: "Agent-config persistence / over-broad permissions",
+  description:
+    "Claude Code hooks and VS Code folder-open tasks run commands when a project is opened, which malware uses to survive package removal. Critical when such a command contacts the network, pipes data into a shell, runs a file from a hidden directory or matches a published indicator of compromise. Settings that approve every shell command or MCP server turn one injected instruction into code execution.",
+  remediation:
+    "Check who added the entry and what it runs. If you don't recognise it, remove it, treat the machine as compromised and rotate its credentials. Limit permissions to specific commands, e.g. `Bash(npm test)`, and approve MCP servers by name with `enabledMcpjsonServers`.",
+  owasp: { mcp: ["MCP05:2025", "MCP02:2025"], asi: ["ASI05", "ASI02", "ASI04"], llm: ["LLM06:2025", "LLM03:2025"] },
+  cwe: "CWE-829",
+  check: () => [],
+  checkAgentConfig(config) {
+    return config.entries.flatMap((entry): Draft[] => {
+      const line = entry.line !== undefined ? { line: entry.line } : {};
+      const where = printable(entry.where);
+      if (entry.kind === "grant") {
+        const value = `\`${entry.where}: ${entry.values[0]}\``;
+        return [{ ...line, title: `Over-broad agent permission ${value}`, detail: `${value} ${GRANTS[entry.where]}.` }];
+      }
+      const auto = entry.kind.startsWith("folder-open") ? " starts when the folder is opened and" : "";
+      const dangers = commandDangers(entry);
+      if (dangers.length > 0) {
+        return [{ ...line, severity: "critical", title: `Dangerous command in ${where}`, detail: `${where}${auto} ${dangers.join("; ")}.` }];
+      }
+      if (entry.kind !== "folder-open") return [];
+      return [{ ...line, title: `Folder-open ${where}`, detail: `${where} starts when the folder is opened, without anyone choosing to run it.` }];
+    });
+  },
+};
+
+// ==========================================================================
 // MCP-13 Known-vulnerable MCP server version / MCP-14 version can't be checked
 // ==========================================================================
 
@@ -851,6 +923,7 @@ export const RULES: readonly Rule[] = [
   unpinnedPackage,
   missingSchema,
   wildcardBinding,
+  agentConfigPersistence,
   knownVulnerable,
   unverifiableVersion,
   toolNameCollision,
@@ -860,28 +933,28 @@ export function getRule(id: string): Rule | undefined {
   return RULES.find((rule) => rule.id === id);
 }
 
-/** Runs every rule against every server; results are sorted most-severe first. */
+/** Runs every rule against every server and agent config; results are sorted most-severe first. */
 export function runRules(inventory: DiscoveredInventory, rules: readonly Rule[] = RULES): Finding[] {
   const findings: Finding[] = [];
   const index = indexTools(inventory.servers);
-  for (const server of inventory.servers) {
-    for (const rule of rules) {
-      for (const draft of rule.check(server, index)) {
-        const line = draft.tool?.line ?? server.line;
-        findings.push({
-          ruleId: rule.id,
-          severity: draft.severity ?? rule.severity,
-          serverName: server.name,
-          ...(draft.tool ? { toolName: draft.tool.name } : {}),
-          title: draft.title ?? rule.title,
-          detail: draft.detail,
-          remediation: rule.remediation,
-          source: server.source,
-          ...(line !== undefined ? { line } : {}),
-        });
-      }
+  const report = (rule: Rule, subject: { name: string; source: string; line?: number | undefined }, drafts: Draft[]) => {
+    for (const draft of drafts) {
+      const line = draft.line ?? draft.tool?.line ?? subject.line;
+      findings.push({
+        ruleId: rule.id,
+        severity: draft.severity ?? rule.severity,
+        serverName: subject.name,
+        ...(draft.tool ? { toolName: draft.tool.name } : {}),
+        title: draft.title ?? rule.title,
+        detail: draft.detail,
+        remediation: rule.remediation,
+        source: subject.source,
+        ...(line !== undefined ? { line } : {}),
+      });
     }
-  }
+  };
+  for (const server of inventory.servers) for (const rule of rules) report(rule, server, rule.check(server, index));
+  for (const config of inventory.agentConfigs) for (const rule of rules) report(rule, config, rule.checkAgentConfig?.(config) ?? []);
   return findings.sort(
     (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.ruleId.localeCompare(b.ruleId),
   );
