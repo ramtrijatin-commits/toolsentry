@@ -12,6 +12,20 @@ interface Segment {
   piped: boolean;
 }
 
+/** Marks the ASCII characters that `splitCommands` treats specially; everything else is plain text. */
+const SPECIAL = new Uint8Array(128);
+for (const c of "\\$`\"'()|;&\n>< \t\r") SPECIAL[c.charCodeAt(0)] = 1;
+
+/** Index of the first special character at or after `from`. */
+function plainEnd(line: string, from: number): number {
+  let i = from;
+  for (; i < line.length; i++) {
+    const code = line.charCodeAt(i);
+    if (code < 128 && SPECIAL[code] === 1) break;
+  }
+  return i;
+}
+
 /** Splits a command line into simple commands, looking inside `$(…)`, backticks and `(…)`. */
 function splitCommands(line: string): Segment[] {
   const out: Segment[] = [];
@@ -21,7 +35,10 @@ function splitCommands(line: string): Segment[] {
   let quoted = false; // inside "…"
 
   const endWord = () => {
-    if (word !== undefined) segment.words.push(word);
+    if (word === undefined) return;
+    // `[word]` holds one word; pushing to an empty array reserves room for many.
+    if (segment.words.length === 0) segment.words = [word];
+    else segment.words.push(word);
     word = undefined;
   };
   const endSegment = (piped = false) => {
@@ -43,6 +60,14 @@ function splitCommands(line: string): Segment[] {
   };
 
   for (let i = 0; i < line.length; i++) {
+    const end = plainEnd(line, i);
+    if (end > i) {
+      // Take plain text in one piece: joining it letter by letter is slow.
+      const text = line.slice(i, end);
+      word = word === undefined ? text : word + text;
+      i = end - 1;
+      continue;
+    }
     const c = line[i]!;
     const next = line[i + 1];
     if (c === "\\" && next !== undefined) {
@@ -108,10 +133,7 @@ const FETCHERS = new Set([
 ]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "powershell", "pwsh", "cmd", "iex", "invoke-expression"]);
 const INTERPRETERS = new Set(["node", "python", "perl", "ruby", "php", "bun", "deno", "tsx", "ts-node"]);
-
-function isKnown(name: string): boolean {
-  return FETCHERS.has(name) || SHELLS.has(name) || INTERPRETERS.has(name) || WRAPPERS.has(name);
-}
+const KNOWN = new Set([...FETCHERS, ...SHELLS, ...INTERPRETERS, ...WRAPPERS]);
 
 function baseName(path: string): string {
   let base = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
@@ -123,23 +145,51 @@ function baseName(path: string): string {
 function programName(word: string): string {
   if (!word.includes("\\")) return baseName(word);
   const unescaped = baseName(word.replaceAll("\\", ""));
-  return isKnown(unescaped) ? unescaped : baseName(word.replaceAll("\\", "/"));
+  return KNOWN.has(unescaped) ? unescaped : baseName(word.replaceAll("\\", "/"));
 }
 
-/** Drops `>` targets, `VAR=x` prefixes, keywords and wrappers such as `sudo -u root`. */
-function commandWords(all: readonly string[]): readonly string[] {
-  const words = all.includes(">") ? all.filter((w, i) => w !== ">" && all[i - 1] !== ">") : all;
-  let i = 0;
+interface Word {
+  readonly text: string;
+  readonly name: string;
+  /** A keyword or `VAR=x`, which comes before the program. */
+  readonly prefix: boolean;
+  readonly wrapper: boolean;
+  /** Could matter to `inspectCommand` beyond the file it names. */
+  readonly relevant: boolean;
+}
+
+function classify(text: string): Word {
+  const name = programName(text);
+  return {
+    text,
+    name,
+    prefix: KEYWORDS.has(text) || /^[A-Za-z_]\w*=/.test(text),
+    wrapper: WRAPPERS.has(name),
+    relevant: KNOWN.has(name) || name === "source" || name === ".",
+  };
+}
+
+/** Drops `>` and the word after it. */
+function withoutTargets(words: readonly string[]): readonly string[] {
+  return words.includes(">") ? words.filter((w, i) => w !== ">" && words[i - 1] !== ">") : words;
+}
+
+/**
+ * Index of the program, after `VAR=x` prefixes, keywords and wrappers such as
+ * `sudo -u root`; -1 if there is none.
+ */
+function programIndex(words: readonly string[], look: (text: string) => Word): number {
   let wrapped = false;
-  for (; i < words.length; i++) {
+  for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
-    if (KEYWORDS.has(w) || (w.includes("=") && /^[A-Za-z_]\w*=/.test(w))) continue;
-    if (w === "command" && /^-[vV]$/.test(words[i + 1] ?? "")) return []; // only looks the program up
-    if (WRAPPERS.has(programName(w))) wrapped = true;
+    const word = look(w);
+    if (word.prefix) continue;
+    if (w === "command" && i + 1 < words.length && /^-[vV]$/.test(words[i + 1]!)) return -1; // only looks the program up
+    if (word.wrapper) wrapped = true;
     else if (wrapped && w.startsWith("-")) i += WRAPPER_VALUE_FLAG.test(w) ? 1 : 0;
-    else if (!wrapped || !(WRAPPER_VERBS.has(w) || /^\d+[smhd]?$/.test(w))) break;
+    else if (!wrapped || !(WRAPPER_VERBS.has(w) || /^\d+[smhd]?$/.test(w))) return i;
   }
-  return i === 0 ? words : words.slice(i);
+  return -1;
 }
 
 function isLoopback(host: string): boolean {
@@ -205,14 +255,22 @@ export function inspectCommand(line: string, depth = 0, risks?: CommandRisks): C
     if (path !== undefined && inHiddenDirectory(path)) found.hiddenFiles.add(path);
   };
 
-  for (const { words, piped } of splitCommands(line)) {
-    const command = commandWords(words);
-    const program = command[0];
-    if (program === undefined) continue;
-    const name = programName(program);
+  // A long line repeats its words, so each distinct one is worked out once.
+  const seen = new Map<string, Word>();
+  const look = (text: string): Word => {
+    let word = seen.get(text);
+    if (word === undefined) seen.set(text, (word = classify(text)));
+    return word;
+  };
+
+  for (const { words: all, piped } of splitCommands(line)) {
+    const words = withoutTargets(all);
+    const at = programIndex(words, look);
+    if (at === -1) continue;
+    const { text: program, name, relevant } = look(words[at]!);
     runFile(program);
-    if (!isKnown(name) && name !== "source" && name !== ".") continue;
-    const args = command.slice(1);
+    if (!relevant) continue;
+    const args = words.slice(at + 1);
 
     if (FETCHERS.has(name)) {
       if (name === "certutil" ? args.some((a) => /^[-/]urlcache$/i.test(a)) : contactsNetwork(args)) found.network.add(name);
