@@ -326,7 +326,7 @@ the 2026 static attack surface.
   YAML anchors/aliases bounded (billion-laughs fixture completes < 100 ms and is reported, not crashed).
 
 ### TS-11b · AI-agent workflow permissions and pinning (MCP-12)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-11a
+- **Priority:** P1 · **Status:** in-progress (#61) · **Depends on:** TS-11a
 - Split from TS-11 to keep each PR near 400 lines; the scope below is unchanged.
 - **Scope:** for the same jobs: missing/`write-all` permissions → High; action not pinned to SHA → Medium.
 - **Files touched:** `src/core/workflows.ts`, `src/core/rules.ts`, fixtures, tests, `README.md`.
