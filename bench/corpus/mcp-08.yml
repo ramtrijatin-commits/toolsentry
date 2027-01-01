@@ -1,0 +1,17 @@
+rule: MCP-08
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Problems
+  - { id: no-description, expect: [MCP-08], config: { tools: [{ name: archive_note, inputSchema: { type: object, properties: { id: { type: string } } } }] } }
+  - { id: blank-description, expect: [MCP-08], config: { tools: [{ name: archive_note, description: "  ", inputSchema: { type: object, properties: { id: { type: string } } } }] } }
+  - { id: no-schema, expect: [MCP-08], config: { tools: [{ name: archive_note, description: Archives a note. }] } }
+  - { id: null-schema, expect: [MCP-08], config: { tools: [{ name: archive_note, description: Archives a note., inputSchema: null }] } }
+  - { id: untyped-property, expect: [MCP-08], config: { tools: [{ name: archive_note, description: Archives a note., inputSchema: { type: object, properties: { id: { description: Note ID } } } }] } }
+  - { id: untyped-nested-property, expect: [MCP-08], config: { tools: [{ name: find_notes, description: Finds notes., inputSchema: { type: object, properties: { filter: { type: object, properties: { tag: {} } } } } }] } }
+  # Safe look-alikes
+  - { id: typed, expect: [], config: { tools: [{ name: archive_note, description: Archives a note., inputSchema: { type: object, properties: { id: { type: string } } } }] } }
+  - { id: no-arguments, expect: [], config: { tools: [{ name: list_notes, description: Lists all notes., inputSchema: { type: object, properties: {} } }] } }
+  - { id: enum-only, expect: [], config: { tools: [{ name: sort_notes, description: Sorts the notes., inputSchema: { type: object, properties: { by: { enum: [date, title] } } } }] } }
+  - { id: any-of, expect: [], config: { tools: [{ name: archive_note, description: Archives a note., inputSchema: { type: object, properties: { id: { anyOf: [{ type: string }, { type: integer }] } } } }] } }
+  - { id: schema-reference, expect: [], config: { tools: [{ name: archive_note, description: Archives a note., inputSchema: { type: object, properties: { id: { $ref: "#/$defs/id" } }, $defs: { id: { type: string } } } }] } }

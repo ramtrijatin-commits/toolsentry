@@ -29,6 +29,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "tsx bench/run.ts",
     "start": "node dist/cli/index.js start",
     "doctor": "tsx src/cli/index.ts doctor",
     "scan": "tsx src/cli/index.ts scan",

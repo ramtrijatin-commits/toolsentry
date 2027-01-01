@@ -1,0 +1,19 @@
+rule: MCP-03
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks
+  - { id: http-with-auth, expect: [MCP-03], config: { mcpServers: { crm: { type: sse, url: "http://crm.example.com/sse", headers: { Authorization: "Bearer ${env:CRM_TOKEN}" } } } } }
+  - { id: http-no-auth, expect: [MCP-02, MCP-03], config: { mcpServers: { crm: { type: http, url: "http://crm.example.com/mcp" } } } }
+  - { id: private-ip, expect: [MCP-02, MCP-03], config: { mcpServers: { ops: { url: "http://10.0.0.12:8080/mcp" } } } }
+  - { id: websocket, expect: [MCP-03], config: { mcpServers: { live: { url: "ws://live.example.com/mcp", headers: { Authorization: "Bearer ${env:LIVE_TOKEN}" } } } } }
+  - { id: upper-case-scheme, expect: [MCP-02, MCP-03], config: { mcpServers: { crm: { url: "HTTP://CRM.EXAMPLE.COM/mcp" } } } }
+  - { id: bridge-argument, expect: [MCP-03], config: { mcpServers: { bridge: { command: node, args: [bridge.js, "--url=http://crm.example.com/mcp"] } } } }
+  - { id: bridge-environment, expect: [MCP-03], config: { mcpServers: { bridge: { command: node, args: [bridge.js], env: { MCP_SERVER_URL: "http://crm.example.com/mcp" } } } } }
+  # Safe look-alikes
+  - { id: https, expect: [], config: { mcpServers: { crm: { url: "https://crm.example.com/mcp", headers: { Authorization: "Bearer ${env:CRM_TOKEN}" } } } } }
+  - { id: localhost, expect: [], config: { mcpServers: { dev: { url: "http://localhost:3001/mcp" } } } }
+  - { id: loopback-range, expect: [], config: { mcpServers: { dev: { url: "http://127.0.0.2:3001/mcp" } } } }
+  - { id: docker-host, expect: [], config: { mcpServers: { dev: { url: "http://host.docker.internal:3001/mcp" } } } }
+  - { id: localhost-argument, expect: [], config: { mcpServers: { bridge: { command: node, args: [bridge.js, "http://localhost:9000/mcp"] } } } }
+  - { id: xml-namespace-argument, expect: [], config: { mcpServers: { xml: { command: node, args: [xml.js, --namespace, "http://www.w3.org/2001/XMLSchema"] } } } }

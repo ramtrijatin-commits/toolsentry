@@ -1,0 +1,19 @@
+rule: MCP-06
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks
+  - { id: root, expect: [MCP-06], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", /] } } } }
+  - { id: tilde, expect: [MCP-06], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", "~"] } } } }
+  - { id: home-directory, expect: [MCP-06], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", /Users/alice/] } } } }
+  - { id: windows-drive, expect: [MCP-06], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", 'C:\'] } } } }
+  - { id: docker-root-mount, expect: [MCP-06], config: { mcpServers: { box: { command: docker, args: [run, -i, --rm, -v, "/:/host", "registry.example.com/box:1.2.0"] } } } }
+  - { id: home-in-environment, expect: [MCP-06], config: { mcpServers: { filesystem: { command: node, args: [server.js], env: { ALLOWED_DIRS: "$HOME" } } } } }
+  - { id: root-in-flag, expect: [MCP-06], config: { mcpServers: { filesystem: { command: node, args: [server.js, --root=/] } } } }
+  # Safe look-alikes
+  - { id: workspace, expect: [], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", "${workspaceFolder}"] } } } }
+  - { id: project-in-home, expect: [], config: { mcpServers: { files: { command: npx, args: [-y, "@modelcontextprotocol/server-filesystem@2.5.0", /Users/alice/projects/app] } } } }
+  - { id: docker-project-mount, expect: [], config: { mcpServers: { box: { command: docker, args: [run, -i, --rm, -v, "/home/alice/app:/work:ro", "registry.example.com/box:1.2.0"] } } } }
+  - { id: docker-named-volume, expect: [], config: { mcpServers: { box: { command: docker, args: [run, -i, --rm, -v, "box-data:/data", "registry.example.com/box:1.2.0"] } } } }
+  - { id: url-base-path, expect: [], config: { mcpServers: { api: { command: node, args: [api.js, --base-path, /] } } } }
+  - { id: glob-of-project, expect: [], config: { mcpServers: { filesystem: { command: node, args: [server.js, ./docs, ./src] } } } }

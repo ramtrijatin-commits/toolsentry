@@ -8,6 +8,9 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **Detection benchmark (TS-33a).** `npm run bench` scans a labelled corpus in `bench/corpus/` and writes precision,
+  recall and false-positive rate for MCP-01 to MCP-08 to [docs/benchmark.md](docs/benchmark.md), with the samples each
+  rule gets wrong. A test fails if a rule's recall drops. Development only; not part of the npm package.
 - **`scan --format markdown` (TS-12).** Prints a summary to post as a pull request comment: at most
   65,000 characters, with a notice when findings are cut. Text from scanned files is shown as code, so
   it can't add links or mentions, and recognisable secrets are masked.
