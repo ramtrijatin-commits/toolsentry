@@ -275,7 +275,7 @@ the 2026 static attack surface.
   and `-p 127.0.0.1:8080:8080` do not fire.
 
 ### TS-09 · Agent-config persistence & over-broad permissions (MCP-10, Critical/High)
-- **Priority:** P0 · **Status:** in-progress (#47) · **Depends on:** TS-04
+- **Priority:** P0 · **Status:** done (#47) · **Depends on:** TS-04
 - **Rationale:** Mini Shai-Hulud (2026) persisted via `.claude/settings.json` `SessionStart` hooks
   and `.vscode/tasks.json` `runOn: folderOpen`; broad allowlists turn injection into execution.
 - **Scope:** discover `.claude/settings.json`, `.claude/settings.local.json`, `.vscode/tasks.json`
@@ -314,17 +314,23 @@ the 2026 static attack surface.
     verified:** no matching article was found on unit42.paloaltonetworks.com on 2026-12-19, so no
     IOCs from it may be shipped until a primary source is linked.
 
-### TS-11 · Unsafe AI-agent GitHub Actions workflows (MCP-12)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+### TS-11a · Unsafe AI-agent GitHub Actions workflows: untrusted triggers and prompt injection (MCP-12)
+- **Priority:** P1 · **Status:** in-progress (#54) · **Depends on:** TS-04
 - **Rationale:** "Comment and Control" (2026): PR/issue text hijacked agent actions into leaking secrets.
 - **Scope:** parse `.github/workflows/*.y{a,}ml`; for jobs using a listed AI-agent action: untrusted
   trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion*`) + secrets → Critical;
-  `${{ github.event.* }}` interpolated into prompt/`run:` → Critical; missing/`write-all`
-  permissions → High; action not pinned to SHA → Medium.
+  `${{ github.event.* }}` interpolated into prompt/`run:` → Critical.
 - **Files touched:** `src/core/discovery.ts`, `src/core/rules.ts`, new `src/core/workflows.ts`,
   fixtures, tests, `README.md`, `package.json` (YAML parser — justify).
 - **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean;
   YAML anchors/aliases bounded (billion-laughs fixture completes < 100 ms and is reported, not crashed).
+
+### TS-11b · AI-agent workflow permissions and pinning (MCP-12)
+- **Priority:** P1 · **Status:** ready · **Depends on:** TS-11a
+- Split from TS-11 to keep each PR near 400 lines; the scope below is unchanged.
+- **Scope:** for the same jobs: missing/`write-all` permissions → High; action not pinned to SHA → Medium.
+- **Files touched:** `src/core/workflows.ts`, `src/core/rules.ts`, fixtures, tests, `README.md`.
+- **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean.
 
 ### TS-12 · `--format markdown` summary for PR comments
 - **Priority:** P2 · **Status:** ready

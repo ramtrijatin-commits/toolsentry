@@ -4,6 +4,7 @@
  */
 export { ConfigError, getConfig, loadConfig, type AppConfig } from "./config.js";
 export { AGENT_CONFIG_PATHS, type AgentConfig } from "./core/agent-config.js";
+export { AI_AGENT_ACTIONS, type Workflow } from "./core/workflows.js";
 export {
   discover,
   discoverFromJson,

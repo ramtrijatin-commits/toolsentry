@@ -48,7 +48,7 @@ npx toolsentry scan --fail-on high
 ```
 
 See the rules fire before you point toolsentry at your own configs: the package ships three
-samples in `examples/` (a config that trips every rule except MCP-09, MCP-10, MCP-11 and MCP-15, a hardened one that scores 100/100,
+samples in `examples/` (a config that trips every rule except MCP-09, MCP-10, MCP-11, MCP-12 and MCP-15, a hardened one that scores 100/100,
 and a poisoned `tools/list` response). `toolsentry scan --help` prints their full paths; after a
 global install they sit next to the package:
 
@@ -92,11 +92,12 @@ Point `toolsentry` at a directory and it checks every well-known location:
 | `.vscode/tasks.json` | VS Code tasks (MCP-10) |
 | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md` | Instruction files (MCP-11) |
 | `SKILL.md` and the text files next to it, also under `.claude/skills/`, `.agents/skills/`, `.cursor/skills/` and `.github/skills/` | Agent skills (MCP-11) |
+| `.github/workflows/*.yml`, `*.yaml` | GitHub Actions workflows that run an AI agent (MCP-12); others are ignored |
 
 Or point it at any single file. It also accepts **raw tool definitions**: a `tools/list` result, a full JSON-RPC response, a bare tool array, or a single tool. That lets you scan what a server *actually* advertises at runtime, not only what the config says. Every shape is normalized into one `DiscoveredInventory` (servers, transports, commands, args, env, headers, and tool schemas).
 
 ### 2. Assess
-Fourteen deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
+Fifteen deterministic detection rules, plus one policy rule (POLICY-01) that audits suppressions. No LLM calls, no network, no telemetry, so the same input always produces the same result.
 
 | Rule | Severity | What it catches | OWASP MCP Top 10 (beta) | OWASP Agentic (ASI) | LLM Top 10 · CWE |
 |---|---|---|---|---|---|
@@ -111,6 +112,7 @@ Fourteen deterministic detection rules, plus one policy rule (POLICY-01) that au
 | **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
 | **MCP-10** Agent-config persistence | Critical / High | **Critical:** a Claude Code hook or VS Code folder-open task that contacts the network, pipes data into a shell, runs a file from a hidden directory, or matches a published malware indicator. **High:** any other folder-open task, `Bash` / `Bash(*)` in `permissions.allow`, `defaultMode: "bypassPermissions"`, `enableAllProjectMcpServers: true` | MCP05, MCP02 | ASI05, ASI02, ASI04 | LLM06, LLM03, CWE-829 |
 | **MCP-11** Poisoned skill or instruction file | Critical / High | **Critical:** invisible Unicode tag characters, bidirectional controls, data encoded in zero-width characters, "ignore previous instructions" (also base64-encoded), or hiding something from the user in a file that also handles credential files. **High:** stray zero-width characters, other "don't tell the user" wording, requests to output the system prompt | MCP06, MCP03 | ASI01, ASI06, ASI04 | LLM01, LLM03, CWE-1427 |
+| **MCP-12** Unsafe AI-agent workflow | Critical | A GitHub Actions job that runs a known AI-agent action and either uses secrets on an event outsiders can trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion`, `discussion_comment`), or pastes outsider-written text such as `${{ github.event.issue.title }}` into a prompt or `run:` script | MCP06, MCP05, MCP01 | ASI01, ASI03, ASI05 | LLM01, LLM02, CWE-829 |
 | **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-15** Tool name collision | Medium | The same tool name on two or more servers, so the model can call the wrong one. See [cross-tool shadowing](#cross-tool-shadowing) | MCP03 | ASI02 | CWE-694 |
@@ -147,6 +149,13 @@ the scripts a hook runs, so review those yourself. Tasks you start by hand are c
 indicators in `src/core/iocs.ts` (each with its source); helper commands (`statusLine`, `apiKeyHelper`, …) also for
 data piped into a shell. Findings name the file in the SERVER column, so a suppression uses
 `"server": ".claude/settings.json"`.
+
+**About MCP-12.** The known actions are listed in `src/core/workflows.ts` (Claude Code, Gemini CLI, Codex, OpenCode,
+Droid, Augment, Warp, PR-Agent and GitHub's `ai-inference`). An agent started from a `run:` script, a local action or a
+reusable workflow isn't recognised. `GITHUB_TOKEN` doesn't count as a secret here. Conditions such as an `if:` on
+`author_association`, and checks inside the action itself, aren't evaluated: if one limits who can start the job, record that as a
+suppression with `"server": ".github/workflows/<file>"`. A workflow that names one of these actions but can't be parsed
+exits 2.
 
 #### Cross-tool shadowing
 The model reads every server's tool descriptions together, so one server can steer another server's tools. MCP-01 compares tools across all servers in the scan and flags:

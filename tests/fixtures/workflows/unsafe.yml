@@ -1,0 +1,25 @@
+# Synthetic: every job here must be reported by MCP-12.
+name: Triage
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Label this issue: ${{ github.event.issue.title }}
+            ${{ github.event.issue.body }}
+  shell:
+    runs-on: ubuntu-latest
+    env:
+      TITLE: ${{ github.event.issue.title }}
+    steps:
+      - run: echo "${{ env.TITLE }}"
+      - uses: Google-GitHub-Actions/run-gemini-cli@v0
+        with:
+          prompt: Summarise the open issues.

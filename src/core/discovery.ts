@@ -12,18 +12,20 @@
  *   - `{ "name", "inputSchema" }`            a single tool definition
  *   - `{ "hooks" / "permissions": { ... } }` Claude Code `.claude/settings.json`
  *   - `{ "tasks": [ ... ] }`                 VS Code `.vscode/tasks.json`
+ *   - `.github/workflows/*.yml`              GitHub Actions workflows that run an AI agent (YAML)
  *
  * Skills and instruction files (`SKILL.md`, `CLAUDE.md`, …) are collected as
  * text; see `instruction-files.ts`.
  *
  * Config files may be JSONC (comments + trailing commas), as VS Code allows.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { AGENT_CONFIG_PATHS, agentConfigSchema, isAgentConfigPath, parseAgentConfig } from "./agent-config.js";
 import { InstructionCollector, isInstructionPath } from "./instruction-files.js";
 import { instructionFileSchema } from "./instructions.js";
+import { isYamlPath, mentionsAgentAction, parseWorkflow, WORKFLOW_DIR, workflowSchema } from "./workflows.js";
 
 export const transportSchema = z.enum(["stdio", "sse", "streamable-http"]);
 export type Transport = z.infer<typeof transportSchema>;
@@ -86,6 +88,8 @@ export const discoveredInventorySchema = z.object({
   agentConfigs: z.array(agentConfigSchema),
   /** Skills, their companion files and always-loaded instruction files (MCP-11). */
   instructionFiles: z.array(instructionFileSchema),
+  /** GitHub Actions workflows that run an AI agent (MCP-12). */
+  workflows: z.array(workflowSchema),
   errors: z.array(discoveryErrorSchema),
 });
 export type DiscoveredInventory = z.infer<typeof discoveredInventorySchema>;
@@ -294,7 +298,7 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
     throw new Error(`Path not found: ${targetPath}`);
   }
 
-  const inventory: DiscoveredInventory = { target, sources: [], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
+  const inventory: DiscoveredInventory = { target, sources: [], servers: [], agentConfigs: [], instructionFiles: [], workflows: [], errors: [] };
   if (!statSync(target).isDirectory()) {
     if (isInstructionPath(target)) new InstructionCollector(inventory, dirname(target)).addTarget(target);
     else scanFile(inventory, target, true);
@@ -322,6 +326,9 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
       scanFile(inventory, file, true);
     }
     instructions.visit(dir);
+    for (const file of workflowFiles(dir)) {
+      if (!isExcluded(file)) scanWorkflow(inventory, file);
+    }
     if (!options.recursive) continue;
 
     let entries;
@@ -347,11 +354,51 @@ export function discover(targetPath: string, options: DiscoverOptions = {}): Dis
   return inventory;
 }
 
+/** Workflow files of a project. Symlinks are not followed, so nothing outside the scanned directory is read. */
+function workflowFiles(dir: string): string[] {
+  try {
+    if (!lstatSync(join(dir, ".github")).isDirectory() || !lstatSync(join(dir, WORKFLOW_DIR)).isDirectory()) return [];
+    return readdirSync(join(dir, WORKFLOW_DIR), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && isYamlPath(entry.name))
+      .map((entry) => join(dir, WORKFLOW_DIR, entry.name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Keeps workflows that run an AI agent; other CI files are not part of the scan.
+ * A broken file fails the scan only if it names an agent action.
+ */
+function scanWorkflow(inventory: DiscoveredInventory, file: string): void {
+  const text = readConfig(inventory, file, true);
+  if (text === undefined) return;
+  const found = discoverFromText(text, file);
+  if (found.workflows.length > 0 || (blockingErrors(found.errors).length > 0 && mentionsAgentAction(text))) mergeInto(inventory, found);
+}
+
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
   } catch {
     return false;
+  }
+}
+
+/** The file's text, or `undefined` (with the reason in `errors`) when it can't be read. */
+function readConfig(inventory: DiscoveredInventory, file: string, expected: boolean): string | undefined {
+  try {
+    if (!expected && statSync(file).size > MAX_CANDIDATE_BYTES) return undefined;
+    return readFileSync(file, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    inventory.errors.push({
+      source: file,
+      kind: expected ? "error" : "warning",
+      message: `Could not read the file${code ? ` (${code})` : ""}`,
+    });
+    return undefined;
   }
 }
 
@@ -361,19 +408,8 @@ function isFile(path: string): boolean {
  * kept only if they contain servers or tools.
  */
 function scanFile(inventory: DiscoveredInventory, file: string, expected: boolean): void {
-  let text: string;
-  try {
-    if (!expected && statSync(file).size > MAX_CANDIDATE_BYTES) return;
-    text = readFileSync(file, "utf8");
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    inventory.errors.push({
-      source: file,
-      kind: expected ? "error" : "warning",
-      message: `Could not read the file${code ? ` (${code})` : ""}`,
-    });
-    return;
-  }
+  const text = readConfig(inventory, file, expected);
+  if (text === undefined) return;
   const found = discoverFromText(text, file);
   if (expected) {
     mergeInto(inventory, found);
@@ -392,13 +428,17 @@ function scanFile(inventory: DiscoveredInventory, file: string, expected: boolea
 
 /** Parse JSON / JSONC text and normalize it. A syntax error is a blocking `error`. */
 export function discoverFromText(text: string, source = "inline"): DiscoveredInventory {
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], workflows: [], errors: [] };
   if (text.trim() === "" || text.trim() === "﻿") {
     inventory.errors.push({
       source,
       kind: "error",
       message: 'Empty input: expected a JSON object such as { "mcpServers": { … } }',
     });
+    return inventory;
+  }
+  if (isYamlPath(source)) {
+    readWorkflow(inventory, text, source);
     return inventory;
   }
   let json: unknown;
@@ -421,6 +461,20 @@ export function discoverFromText(text: string, source = "inline"): DiscoveredInv
   return discoverFromJson(json, source, text);
 }
 
+function readWorkflow(inventory: DiscoveredInventory, text: string, source: string): void {
+  const result = parseWorkflow(text, source);
+  if (result.status === "agent") {
+    inventory.workflows.push(result.workflow);
+  } else if (result.status === "no-agent") {
+    inventory.errors.push({ source, kind: "warning", message: "No known AI-agent action in this workflow, so nothing in it was checked" });
+  } else if (result.status === "not-a-workflow") {
+    inventory.errors.push({ source, kind: "error", message: "Not a GitHub Actions workflow (no `jobs`), the only YAML format supported" });
+  } else {
+    const { message, line, column } = result;
+    inventory.errors.push({ source, kind: "error", message, ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) });
+  }
+}
+
 /**
  * Normalize an already-parsed MCP config or tool definition payload.
  * `text` (the original source) is optional and only used to locate line
@@ -432,7 +486,7 @@ export function discoverFromJson(
   text?: string,
 ): DiscoveredInventory {
   const lines = text ? new LineLocator(text) : undefined;
-  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], errors: [] };
+  const inventory: DiscoveredInventory = { target: source, sources: [source], servers: [], agentConfigs: [], instructionFiles: [], workflows: [], errors: [] };
 
   const serverMaps = findServerMaps(json);
   for (const map of serverMaps) {
@@ -602,6 +656,7 @@ function mergeInto(into: DiscoveredInventory, from: DiscoveredInventory): void {
   into.servers.push(...from.servers);
   into.agentConfigs.push(...from.agentConfigs);
   into.instructionFiles.push(...from.instructionFiles);
+  into.workflows.push(...from.workflows);
   into.errors.push(...from.errors);
 }
 

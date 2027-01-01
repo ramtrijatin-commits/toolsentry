@@ -8,6 +8,12 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **New rule MCP-12 (Critical): unsafe AI-agent GitHub Actions workflows (TS-11a).** Scans now read
+  `.github/workflows/*.yml` and `*.yaml`, and check the jobs that run a known AI-agent action. Reported: secrets on an
+  event outsiders can trigger, and outsider-written event text pasted into a prompt or `run:` script.
+  **Projects that were clean before can now fail a gate, and such a workflow that can't be parsed exits 2.**
+  A `.yml` file given as the path is read as a workflow. `ScanResult.inventory` gains `workflowCount`; library
+  `DiscoveredInventory` gains `workflows`. New dependency: `yaml`.
 - **New rule MCP-10 (Critical/High): agent-config persistence and over-broad permissions (TS-09).** Scans now
   read `.claude/settings.json`, `.claude/settings.local.json` and `.vscode/tasks.json`. Hooks and
   folder-open tasks that contact the network, pipe into a shell, run files from hidden directories or
