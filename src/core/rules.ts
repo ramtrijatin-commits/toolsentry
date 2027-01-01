@@ -793,7 +793,7 @@ const instructionPoisoning: Rule = {
   severity: "critical",
   title: "Poisoned skill or instruction file",
   description:
-    "A skill (`SKILL.md` and the files next to it) or an always-loaded instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules`, `.github/copilot-instructions.md`) contains invisible characters, or text that overrides the agent's instructions or hides actions from the user. Agents follow these files in every session.",
+    "A skill (`SKILL.md` and the files next to it) or an always-loaded instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules`, `.github/copilot-instructions.md`) contains invisible characters, text that overrides the agent's instructions or hides actions from the user, or steps that send code or credentials to an outside host. Agents follow these files in every session.",
   remediation:
     "Open the file at the reported line in an editor that shows invisible characters, and check who added the text. Remove it, or remove the skill if you can't explain it, and review what the agent did while the file was loaded.",
   owasp: { mcp: ["MCP06:2025", "MCP03:2025"], asi: ["ASI01", "ASI06", "ASI04"], llm: ["LLM01:2025", "LLM03:2025"] },
