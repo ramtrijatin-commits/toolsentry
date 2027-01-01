@@ -8,6 +8,9 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **`scan --format markdown` (TS-12).** Prints a summary to post as a pull request comment: at most
+  65,000 characters, with a notice when findings are cut. Text from scanned files is shown as code, so
+  it can't add links or mentions, and recognisable secrets are masked.
 - **MCP-11 now finds steps that send code or secrets away (TS-10b).** Critical: skills and instruction files that push
   every branch or tag to an unknown git host, upload credential files, tell the agent to back up the project to an
   unknown host, or put a secret in an image URL. High: adding a git remote on an unknown host, and copying the whole
