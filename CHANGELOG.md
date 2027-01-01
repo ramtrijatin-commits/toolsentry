@@ -76,6 +76,9 @@ changes; they are called out under **Changed** or **Removed**.
   server launched without an exact version. **These can add findings to configs that were clean.**
 
 ### Changed
+- **Reference pages for MCP-01 to MCP-08 (TS-34a).** [docs/rules/](docs/rules/) has a page per rule: what it detects, why it
+  matters, an example finding, the fix, how to suppress it, and known false positives. The SARIF `helpUri` of these rules
+  now opens that page instead of the README table. Library `Rule` gains an optional `helpUri`.
 - **Library API: `Rule.owasp` is now an object** `{ mcp?: string[]; asi: string[]; llm?: string[] }`
   holding bare IDs (e.g. `"ASI02"`, `"LLM06:2025"`) instead of an array of `"LLM06:2025 Excessive
   Agency"` strings, and SARIF rule tags use the bare IDs. Use `owaspLabels(rule.owasp)` for the

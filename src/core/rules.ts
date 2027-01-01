@@ -63,6 +63,8 @@ export interface Rule {
   /** OWASP MCP Top 10 / Agentic (ASI) / LLM Top 10 IDs; see `OWASP_CATALOG`. */
   readonly owasp: OwaspMapping;
   readonly cwe: string;
+  /** The rule's reference page (`docs/rules/`), for SARIF viewers. */
+  readonly helpUri?: string;
   /** `index` holds every server's tool names; without it, cross-server checks are skipped. */
   check(server: DiscoveredServer, index?: ToolIndex): Draft[];
   /** For rules about agent settings files rather than MCP servers. */
@@ -72,6 +74,8 @@ export interface Rule {
   /** For rules about GitHub Actions workflows. */
   checkWorkflow?(workflow: Workflow): Draft[];
 }
+
+const rulePage = (id: string) => `https://github.com/ramtrijatin-commits/toolsentry/blob/main/docs/rules/${id}.md`;
 
 // ==========================================================================
 // MCP-01 Tool Poisoning / Hidden Prompt Injection
@@ -93,6 +97,7 @@ function collectStrings(value: unknown, out: string[] = [], depth = 0): string[]
 
 const toolPoisoning: Rule = {
   id: "MCP-01",
+  helpUri: rulePage("MCP-01"),
   severity: "critical",
   title: "Tool poisoning / hidden prompt injection",
   description:
@@ -160,6 +165,7 @@ function sendsAuth(server: DiscoveredServer, url: URL): boolean {
 
 const unauthenticatedRemote: Rule = {
   id: "MCP-02",
+  helpUri: rulePage("MCP-02"),
   severity: "high",
   title: "Unauthenticated remote transport",
   description:
@@ -189,6 +195,7 @@ const CLEARTEXT_URL = /\b(?:http|ws):\/\/[^\s"'<>]+/gi;
 
 const cleartextTransport: Rule = {
   id: "MCP-03",
+  helpUri: rulePage("MCP-03"),
   severity: "critical",
   title: "Cleartext HTTP transport",
   description:
@@ -276,6 +283,7 @@ function classifySecret(value: string, nameHint?: string): string | undefined {
 
 const hardcodedSecrets: Rule = {
   id: "MCP-04",
+  helpUri: rulePage("MCP-04"),
   severity: "high",
   title: "Hardcoded secret in config",
   description:
@@ -518,6 +526,7 @@ function serverHasAllowlist(server: DiscoveredServer): boolean {
 
 const shellExecution: Rule = {
   id: "MCP-05",
+  helpUri: rulePage("MCP-05"),
   severity: "high",
   title: "Unrestricted shell / code execution",
   description:
@@ -587,6 +596,7 @@ function dockerMountSources(args: readonly string[]): string[] {
 
 const broadFilesystem: Rule = {
   id: "MCP-06",
+  helpUri: rulePage("MCP-06"),
   severity: "medium",
   title: "Broad filesystem access",
   description:
@@ -620,6 +630,7 @@ const broadFilesystem: Rule = {
 
 const unpinnedPackage: Rule = {
   id: "MCP-07",
+  helpUri: rulePage("MCP-07"),
   severity: "medium",
   title: "Unpinned package execution",
   description:
@@ -655,6 +666,7 @@ function untypedProperties(schema: unknown): string[] {
 
 const missingSchema: Rule = {
   id: "MCP-08",
+  helpUri: rulePage("MCP-08"),
   severity: "low",
   title: "Missing tool description / schema constraints",
   description:

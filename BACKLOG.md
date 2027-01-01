@@ -300,7 +300,7 @@ the 2026 static attack surface.
   CLAUDE.md (like this repo's) → no finding; symlinks pointing outside the scan root are not followed.
 
 ### TS-10b · Code and secret exfiltration steps in skills (MCP-11)
-- **Priority:** P1 · **Status:** in-progress (#55) · **Depends on:** TS-10a
+- **Priority:** P1 · **Status:** done (#55) · **Depends on:** TS-10a
 - Split from TS-10 to keep each PR near 400 lines; the scope is Muse's amendment, unchanged.
 - **Amendment 2026-12-17 (Muse, issue #31): dangerous imperatives in skills.** Also detect
   instructions in skills/instruction files that move code or secrets off the machine: adding a
@@ -315,7 +315,7 @@ the 2026 static attack surface.
     IOCs from it may be shipped until a primary source is linked.
 
 ### TS-11a · Unsafe AI-agent GitHub Actions workflows: untrusted triggers and prompt injection (MCP-12)
-- **Priority:** P1 · **Status:** in-progress (#54) · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** done (#54) · **Depends on:** TS-04
 - **Rationale:** "Comment and Control" (2026): PR/issue text hijacked agent actions into leaking secrets.
 - **Scope:** parse `.github/workflows/*.y{a,}ml`; for jobs using a listed AI-agent action: untrusted
   trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion*`) + secrets → Critical;
@@ -333,7 +333,7 @@ the 2026 static attack surface.
 - **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean.
 
 ### TS-12 · `--format markdown` summary for PR comments
-- **Priority:** P2 · **Status:** in-progress (#56)
+- **Priority:** P2 · **Status:** done (#56)
 - **Files touched:** `src/cli/report.ts`, `src/cli/index.ts`, tests, `README.md`.
 - **Acceptance criteria:** output ≤ 65 000 chars (GitHub comment limit) with truncation notice;
   secrets never appear (uses `redact()`); snapshot test.
@@ -353,14 +353,22 @@ the 2026 static attack surface.
   deterministic (same output twice, byte-identical); a test fails if any rule's recall on the corpus
   drops below its committed baseline; no sample contains a real secret (all match the test FAKE patterns).
 
-### TS-34 · Rule reference pages (`docs/rules/MCP-xx.md`)
-- **Priority:** P2 · **Status:** ready · **Depends on:** TS-04
+### TS-34a · Rule reference pages (`docs/rules/MCP-xx.md`): MCP-01 to MCP-08
+- **Priority:** P2 · **Status:** in-progress (#PR) · **Depends on:** TS-04
 - **Rationale:** professional docs and stable `helpUri` targets for SARIF and GitHub Code Scanning.
 - **Scope:** one page per rule: what it detects, why it matters (threat + OWASP mapping), example
   finding, how to fix, how to suppress (after TS-03), false-positive notes. SARIF `helpUri` points to it.
 - **Files touched:** new `docs/rules/*.md`, `src/core/rules.ts` (helpUri), `README.md`, tests.
-- **Acceptance criteria:** a test asserts every rule ID has a page and its `helpUri` resolves to an
+- **Acceptance criteria:** a test asserts every covered rule ID has a page and its `helpUri` resolves to an
   existing file in the repo; fix examples are scanned in a test and produce no finding for that rule.
+
+### TS-34b · Rule reference pages: MCP-09 to MCP-15 and POLICY-01
+- **Priority:** P2 · **Status:** ready · **Depends on:** TS-34a, TS-11b
+- Split from TS-34 to keep each PR near 400 lines; together the two cover TS-34's scope, unchanged.
+- **Scope:** pages for the remaining rules, whose examples include agent settings, instruction files and workflows.
+  Then make `helpUri` required on `Rule` and remove the README fallback (`RULE_HELP_URI`).
+- **Files touched:** `docs/rules/*.md`, `src/core/rules.ts`, `src/core/suppressions.ts`, `src/core/scorer.ts`, `README.md`, tests.
+- **Acceptance criteria:** as TS-34a, for every rule, with no exceptions left in the test.
 
 ---
 
