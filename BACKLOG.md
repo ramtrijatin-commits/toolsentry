@@ -354,7 +354,7 @@ the 2026 static attack surface.
   drops below its committed baseline; no sample contains a real secret (all match the test FAKE patterns).
 
 ### TS-34a · Rule reference pages (`docs/rules/MCP-xx.md`): MCP-01 to MCP-08
-- **Priority:** P2 · **Status:** in-progress (#PR) · **Depends on:** TS-04
+- **Priority:** P2 · **Status:** in-progress (#63) · **Depends on:** TS-04
 - **Rationale:** professional docs and stable `helpUri` targets for SARIF and GitHub Code Scanning.
 - **Scope:** one page per rule: what it detects, why it matters (threat + OWASP mapping), example
   finding, how to fix, how to suppress (after TS-03), false-positive notes. SARIF `helpUri` points to it.
