@@ -111,7 +111,7 @@ Fifteen deterministic detection rules, plus one policy rule (POLICY-01) that aud
 | **MCP-08** Missing schema | Low | Tools without a description, without an `inputSchema`, or with untyped properties | — | ASI02 | LLM05, CWE-20 |
 | **MCP-09** Exposed on all interfaces | High | A local server reachable from other machines, and from websites through DNS rebinding: a URL with host `0.0.0.0` / `[::]`, `--host 0.0.0.0`, `--bind`, `--listen :8080`, `HOST=0.0.0.0`, or `docker run -p 8080:8080` without a `127.0.0.1:` prefix | MCP07 | ASI03, ASI07 | LLM06, CWE-1327 |
 | **MCP-10** Agent-config persistence | Critical / High | **Critical:** a Claude Code hook or VS Code folder-open task that contacts the network, pipes data into a shell, runs a file from a hidden directory, or matches a published malware indicator. **High:** any other folder-open task, `Bash` / `Bash(*)` in `permissions.allow`, `defaultMode: "bypassPermissions"`, `enableAllProjectMcpServers: true` | MCP05, MCP02 | ASI05, ASI02, ASI04 | LLM06, LLM03, CWE-829 |
-| **MCP-11** Poisoned skill or instruction file | Critical / High | **Critical:** invisible Unicode tag characters, bidirectional controls, data encoded in zero-width characters, "ignore previous instructions" (also base64-encoded), or hiding something from the user in a file that also handles credential files. **High:** stray zero-width characters, other "don't tell the user" wording, requests to output the system prompt | MCP06, MCP03 | ASI01, ASI06, ASI04 | LLM01, LLM03, CWE-1427 |
+| **MCP-11** Poisoned skill or instruction file | Critical / High | **Critical:** invisible Unicode tag characters, bidirectional controls, data encoded in zero-width characters, "ignore previous instructions" (also base64-encoded), hiding something from the user in a file that also handles credential files, or steps that send code or secrets to an unknown host (`git push --all`/`--mirror`/`--tags`, uploading `.env` or keys, "back up the repository to …", an image URL that carries a secret). **High:** stray zero-width characters, other "don't tell the user" wording, requests to output the system prompt, adding a git remote on an unknown host, copying the whole repository to a public code host | MCP06, MCP03 | ASI01, ASI06, ASI04 | LLM01, LLM03, CWE-1427 |
 | **MCP-12** Unsafe AI-agent workflow | Critical | A GitHub Actions job that runs a known AI-agent action and either uses secrets on an event outsiders can trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion`, `discussion_comment`), or pastes outsider-written text such as `${{ github.event.issue.title }}` into a prompt or `run:` script | MCP06, MCP05, MCP01 | ASI01, ASI03, ASI05 | LLM01, LLM02, CWE-829 |
 | **MCP-13** Known-vulnerable version | From the advisory (default High) | An MCP server pinned to a version with a published advisory, e.g. `mcp-atlassian==0.23.0` (CVE-2026-152979). Cites the CVE/GHSA, the source page and the version to upgrade to | MCP04 | ASI04 | LLM03, CWE-1395 |
 | **MCP-14** Version can't be verified | Low | A server in the advisory table launched without an exact version (`uvx mcp-atlassian`, `pkg@^2`, `image:latest`, a digest with no version tag) | MCP04 | ASI04 | LLM03, CWE-1395 |
@@ -175,6 +175,13 @@ aren't followed, nor are linked directories inside a skill; both are reported as
 binary or larger than 1 MiB can't be checked, so the scan exits `2`. Matching is English wording only, so review new
 skills yourself too. Findings name the file in the SERVER column, so a suppression uses `"server": "CLAUDE.md"`.
 
+For steps that send code or secrets away, these hosts never count: loopback and private addresses, names without a dot,
+internal-only suffixes (`.internal`, `.local`, `.lan`, `.corp`, `.home.arpa`, …) and `example.com`/`.net`/`.org`. Pushing to
+a remote the file doesn't define, such as the project's own `origin`, doesn't fire either. Public code hosts such as
+`github.com` lower a whole-repository copy to High. toolsentry can't tell that your own `git.your-company.com` is approved,
+so accept that with a [suppression](#suppressions) and a reason. Not detected: addresses held in shell variables, cloud
+storage tools (`aws s3 cp`, `rclone`), and secrets that a real API call puts in a header or URL.
+
 **Score:** start at 100; deduct 25 per critical, 15 per high, 8 per medium, and 3 per low (floored at 0).
 **Grade:** A ≥ 90 · B ≥ 80 · C ≥ 70 · D ≥ 60 · F < 60.
 
@@ -222,6 +229,20 @@ jobs:
 
 Other CI systems: run `npx toolsentry@0.1.0 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
 
+### Pull request comment
+
+`--format markdown` prints the score, the findings and any suppressions as GitHub-flavoured Markdown:
+
+```bash
+toolsentry scan . --format markdown --no-save > toolsentry.md
+gh pr comment "$PR_NUMBER" --body-file toolsentry.md   # needs pull-requests: write
+```
+
+- The output is at most 65,000 characters, to fit GitHub's comment limit. The least severe findings are cut first, and a notice says how many are missing.
+- Names and text from the scanned files are shown as code, so they can't add links, images or @mentions to your comment. Recognisable secrets are masked.
+- The exit codes are the same as for other scans, so with `--fail-on` the first command can stop your script before it posts.
+- `GITHUB_TOKEN` is read-only for pull requests from forks. Don't switch to `pull_request_target` to get around that.
+
 ---
 
 ## toolsentry vs. commercial agent-security platforms
@@ -256,6 +277,7 @@ toolsentry scan [path]        Scan a directory, file, or `-` (stdin). Default: .
                              (repeatable, max 32), e.g. --exclude 'tests/fixtures/**'
   --json                     Full result as JSON
   --sarif                    SARIF 2.1.0 log for GitHub Code Scanning
+  --format markdown          Summary to post as a pull request comment
   --fail-on <severity>       Exit 1 if any finding ≥ critical|high|medium|low (any case)
   --config <path>            Policy file to use instead of ./toolsentry.config.json
   --no-save                  Don't record the scan in local history

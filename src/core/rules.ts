@@ -240,6 +240,23 @@ export function redact(value: string): string {
   return `${prefix}****** (${value.length} chars, redacted)`;
 }
 
+const SECRETS_IN_TEXT: readonly RegExp[] = [
+  // The key itself follows the header that identifies it.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?!-----END)[\s\S])*(?:-----END [A-Z ]*PRIVATE KEY-----)?/g,
+  ...SECRET_PATTERNS.map(([, re]) => new RegExp(re.source, `${re.flags}g`)),
+  // Secrets cut short by a quoted snippet ("ghp_abc…"), too short for the patterns above.
+  /\b(?:AKIA|ASIA|gh[pousr]_|github_pat_|sk-|xox[abposr]-|[sr]k_(?:live|test)_|AIza|eyJ|Bearer\s)[\w.~+/=-]*…/gi,
+  /:\/\/[^\s:/@]+:[^\s@/]*…/g,
+];
+
+/**
+ * Masks every recognisable secret inside a longer text, for output that is
+ * published. Run it on bounded input: some patterns take quadratic time.
+ */
+export function redactSecrets(text: string): string {
+  return SECRETS_IN_TEXT.reduce((out, re) => out.replace(re, (secret) => redact(secret)), text);
+}
+
 function literalPart(value: string): string {
   return value.replace(ENV_REFERENCE, "").trim();
 }
@@ -793,7 +810,7 @@ const instructionPoisoning: Rule = {
   severity: "critical",
   title: "Poisoned skill or instruction file",
   description:
-    "A skill (`SKILL.md` and the files next to it) or an always-loaded instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules`, `.github/copilot-instructions.md`) contains invisible characters, or text that overrides the agent's instructions or hides actions from the user. Agents follow these files in every session.",
+    "A skill (`SKILL.md` and the files next to it) or an always-loaded instruction file (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules`, `.github/copilot-instructions.md`) contains invisible characters, text that overrides the agent's instructions or hides actions from the user, or steps that send code or credentials to an outside host. Agents follow these files in every session.",
   remediation:
     "Open the file at the reported line in an editor that shows invisible characters, and check who added the text. Remove it, or remove the skill if you can't explain it, and review what the agent did while the file was loaded.",
   owasp: { mcp: ["MCP06:2025", "MCP03:2025"], asi: ["ASI01", "ASI06", "ASI04"], llm: ["LLM01:2025", "LLM03:2025"] },

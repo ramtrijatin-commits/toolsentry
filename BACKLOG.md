@@ -289,7 +289,7 @@ the 2026 static attack surface.
   IOC list lives in one data file with a `source` URL per entry.
 
 ### TS-10a · Skills & instruction-file poisoning (MCP-11, Critical/High)
-- **Priority:** P1 · **Status:** in-progress (#48) · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** done (#48) · **Depends on:** TS-04
 - **Rationale:** `SKILL.md` and always-loaded files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`,
   `.cursor/rules/*`, `.github/copilot-instructions.md`) are read by agents every session; hidden
   Unicode (incl. Tag block) and concealment imperatives were found in the wild in 2026.
@@ -300,7 +300,7 @@ the 2026 static attack surface.
   CLAUDE.md (like this repo's) → no finding; symlinks pointing outside the scan root are not followed.
 
 ### TS-10b · Code and secret exfiltration steps in skills (MCP-11)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-10a
+- **Priority:** P1 · **Status:** in-progress (#55) · **Depends on:** TS-10a
 - Split from TS-10 to keep each PR near 400 lines; the scope is Muse's amendment, unchanged.
 - **Amendment 2026-12-17 (Muse, issue #31): dangerous imperatives in skills.** Also detect
   instructions in skills/instruction files that move code or secrets off the machine: adding a
@@ -333,7 +333,7 @@ the 2026 static attack surface.
 - **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean.
 
 ### TS-12 · `--format markdown` summary for PR comments
-- **Priority:** P2 · **Status:** ready
+- **Priority:** P2 · **Status:** in-progress (#56)
 - **Files touched:** `src/cli/report.ts`, `src/cli/index.ts`, tests, `README.md`.
 - **Acceptance criteria:** output ≤ 65 000 chars (GitHub comment limit) with truncation notice;
   secrets never appear (uses `redact()`); snapshot test.
