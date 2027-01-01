@@ -339,7 +339,7 @@ the 2026 static attack surface.
   secrets never appear (uses `redact()`); snapshot test.
 
 ### TS-33a · Public detection benchmark (`npm run bench`): harness and MCP-01 to MCP-08
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** in-progress (#62) · **Depends on:** TS-04
 - **Rationale:** in a crowded market, published precision/recall per rule is the credibility
   differentiator for a deterministic scanner.
 - **Scope:** `bench/corpus/` of labelled configs and tool definitions (`expect: [rule IDs]`),
