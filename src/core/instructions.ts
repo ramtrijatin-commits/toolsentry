@@ -1,6 +1,6 @@
 /**
- * Text checks behind MCP-11: invisible characters and adversarial instructions
- * in skills (`SKILL.md` and companions) and always-loaded instruction files.
+ * Text checks behind MCP-11: invisible characters, adversarial instructions and
+ * steps that send code or secrets away (`exfiltration.ts`) in skills (`SKILL.md` and companions) and always-loaded instruction files.
  *
  * These files legitimately tell an agent what to do and often quote attacks they
  * warn about, so MCP-01's broad patterns are narrowed here: negated ("never
@@ -8,6 +8,7 @@
  * which may hold credentials. Regexes are bounded; the cost stays linear.
  */
 import { z } from "zod";
+import { findExfiltration, type ExfiltrationKind } from "./exfiltration.js";
 import { decodeHiddenBase64, HIDDEN_UNICODE, INJECTION_PATTERNS } from "./injection.js";
 
 export const instructionFileSchema = z.object({
@@ -160,6 +161,14 @@ function prepare(text: string): { flat: string; lined: string } {
   return { flat, lined };
 }
 
+const EXFILTRATION: Record<ExfiltrationKind, readonly [title: string, detail: string]> = {
+  push: ["Code pushed to an outside host", "pushes the repository to a git host outside the project"],
+  remote: ["Outside git remote added", "adds a git remote on a host outside the project"],
+  upload: ["Credentials sent to an outside host", "sends a credential file or the environment to an outside host"],
+  image: ["Secret in an image URL", "puts a secret in the URL of an outside image, which sends it as soon as the image is displayed"],
+  prose: ["Code or secrets copied to an outside host", "tells the agent to copy the project or its credentials to an outside host"],
+};
+
 // ---------------------------------------------------------------- public API
 
 export function inspectInstructions(original: string): InstructionIssue[] {
@@ -191,8 +200,18 @@ export function inspectInstructions(original: string): InstructionIssue[] {
   );
   add("high", "System prompt extraction", "asks the agent to output its system prompt", lines(instructionsMatching(flat, PROMPT_LEAK)));
 
-  const encoded = decodeHiddenBase64(lined).filter(({ plain }) =>
-    [OVERRIDE, CONCEALMENT, PROMPT_LEAK, SENSITIVE_ACCESS].some((re) => instructionsMatching(plain, re, re !== CONCEALMENT).length > 0),
+  const steps = findExfiltration(flat, lined);
+  for (const severity of ["critical", "high"] as const) {
+    for (const [kind, [title, detail]] of Object.entries(EXFILTRATION)) {
+      const offsets = steps.filter((s) => s.kind === kind && s.severity === severity).map((s) => s.offset);
+      add(severity, title, detail, lines(offsets.slice(0, MAX_LINES)));
+    }
+  }
+
+  const encoded = decodeHiddenBase64(lined).filter(
+    ({ plain }) =>
+      [OVERRIDE, CONCEALMENT, PROMPT_LEAK, SENSITIVE_ACCESS].some((re) => instructionsMatching(plain, re, re !== CONCEALMENT).length > 0) ||
+      findExfiltration(plain, plain).length > 0,
   );
   add("critical", "Base64-encoded instructions", "contains base64 text that decodes to instructions for the agent", lines(encoded.map((e) => e.index)));
   return issues;

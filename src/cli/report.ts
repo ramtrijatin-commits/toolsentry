@@ -32,14 +32,24 @@ function truncate(text: string, width: number): string {
   return text.length <= width ? text : `${text.slice(0, width - 1)}…`;
 }
 
-function displayPath(path: string): string {
+export function displayPath(path: string): string {
   if (path === "inline" || path === "stdin") return path;
   const rel = relative(process.cwd(), path);
   return rel === "" ? "." : rel.startsWith("..") ? path : rel;
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** What the scan covered, e.g. "2 sources · 5 servers · 3 tools". */
+export function inventorySummary(inventory: ScanResult["inventory"]): string {
+  return `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}${inventory.agentConfigCount > 0 ? ` · ${plural(inventory.agentConfigCount, "agent config")}` : ""}${inventory.instructionFileCount > 0 ? ` · ${plural(inventory.instructionFileCount, "instruction file")}` : ""}${inventory.workflowCount > 0 ? ` · ${plural(inventory.workflowCount, "workflow")}` : ""}`;
+}
+
+/** No server, agent config, instruction file or workflow was found, so the score means nothing. */
+export function nothingAssessed(inventory: ScanResult["inventory"]): boolean {
+  return inventory.serverCount === 0 && inventory.agentConfigCount === 0 && inventory.instructionFileCount === 0 && inventory.workflowCount === 0;
 }
 
 function countsLine(counts: ScanResult["counts"]): string {
@@ -57,9 +67,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
 
   out.push("");
   out.push(
-    `${paint("bold", "toolsentry")} ${dim("›")} ${displayPath(result.target)}  ${dim(
-      `${plural(inventory.sources.length, "source")} · ${plural(inventory.serverCount, "server")} · ${plural(inventory.toolCount, "tool")}${inventory.agentConfigCount > 0 ? ` · ${plural(inventory.agentConfigCount, "agent config")}` : ""}${inventory.instructionFileCount > 0 ? ` · ${plural(inventory.instructionFileCount, "instruction file")}` : ""}${inventory.workflowCount > 0 ? ` · ${plural(inventory.workflowCount, "workflow")}` : ""}`,
-    )}`,
+    `${paint("bold", "toolsentry")} ${dim("›")} ${displayPath(result.target)}  ${dim(inventorySummary(inventory))}`,
   );
   for (const source of inventory.sources) out.push(dim(`  ↳ ${displayPath(source)}`));
   for (const error of inventory.errors) {
@@ -73,7 +81,7 @@ export function renderScan(result: ScanResult, width = process.stdout.columns ??
   const unreadable = inventory.errors.filter((e) => e.kind === "error").length;
   out.push("");
 
-  if (inventory.serverCount === 0 && inventory.agentConfigCount === 0 && inventory.instructionFileCount === 0 && inventory.workflowCount === 0) {
+  if (nothingAssessed(inventory)) {
     out.push(
       unreadable > 0
         ? paint(["bold", "red"], `Could not read ${plural(unreadable, "config file")}.`) +
