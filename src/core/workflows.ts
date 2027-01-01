@@ -45,6 +45,14 @@ export const workflowJobSchema = z.object({
   injections: z.array(
     z.object({ into: z.string(), fields: z.array(z.string()), line: z.number().int().positive().optional() }),
   ),
+  /** `GITHUB_TOKEN` scopes that apply to the job: none written down, `write-all`, or anything narrower. */
+  permissions: z.enum(["missing", "write-all", "limited"]),
+  /** Line of the `write-all`. */
+  permissionsLine: z.number().int().positive().optional(),
+  /** `uses:` of steps whose code can change without the workflow changing. */
+  unpinned: z.array(z.string()),
+  /** Line of the first unpinned step. */
+  unpinnedLine: z.number().int().positive().optional(),
 });
 
 export const workflowSchema = z.object({
@@ -112,7 +120,7 @@ export function parseWorkflow(text: string, source: string): WorkflowResult {
     }
     return undefined;
   };
-  const jobs = Object.entries(root.jobs).flatMap(([id, job]) => readJob(id, record(job), root.env, lineOf) ?? []);
+  const jobs = Object.entries(root.jobs).flatMap(([id, job]) => readJob(id, record(job), root, lineOf) ?? []);
   if (jobs.length === 0) return { status: "no-agent" };
 
   // Under a `%YAML 1.1` directive the key `on` is read as the boolean `true`.
@@ -130,7 +138,7 @@ const PROMPT_INPUT = /prompt|instruction|message|input|args|system|context/i;
 function readJob(
   id: string,
   job: Json,
-  workflowEnv: unknown,
+  workflow: Json,
   lineOf: (path: readonly (string | number)[]) => number | undefined,
 ): WorkflowJob | undefined {
   const steps = (Array.isArray(job.steps) ? job.steps : []).map(record);
@@ -141,7 +149,7 @@ function readJob(
   const agents = [...new Set(steps.flatMap((step) => agentOf(step) ?? []))];
   if (agents.length === 0) return undefined;
 
-  const outerEnv = taintedEnv(job.env, taintedEnv(workflowEnv));
+  const outerEnv = taintedEnv(job.env, taintedEnv(workflow.env));
   const injections: WorkflowJob["injections"] = [];
   steps.forEach((step, i) => {
     const env = taintedEnv(step.env, outerEnv);
@@ -160,7 +168,42 @@ function readJob(
   });
 
   const line = lineOf(["jobs", id]);
-  return { name: id, ...(line !== undefined ? { line } : {}), agents, secrets: secretNames([workflowEnv, job]), injections };
+  const { permissions, permissionsLine } = readPermissions(id, job, workflow, lineOf);
+  const unpinned = steps.flatMap(({ uses }, i) => (typeof uses === "string" && !isPinned(uses.trim()) ? [{ uses: uses.trim(), i }] : []));
+  const unpinnedLine = unpinned[0] && lineOf(["jobs", id, "steps", unpinned[0].i, "uses"]);
+  return {
+    name: id,
+    ...(line !== undefined ? { line } : {}),
+    agents,
+    secrets: secretNames([workflow.env, job]),
+    injections,
+    permissions,
+    ...(permissionsLine !== undefined ? { permissionsLine } : {}),
+    unpinned: [...new Set(unpinned.map(({ uses }) => uses))],
+    ...(unpinnedLine !== undefined ? { unpinnedLine } : {}),
+  };
+}
+
+/** A job's own `permissions` replace the workflow's completely; an empty key sets nothing. */
+function readPermissions(
+  id: string,
+  job: Json,
+  workflow: Json,
+  lineOf: (path: readonly (string | number)[]) => number | undefined,
+): Pick<WorkflowJob, "permissions" | "permissionsLine"> {
+  const inJob = job.permissions != null;
+  const value = inJob ? job.permissions : workflow.permissions;
+  if (value == null) return { permissions: "missing" };
+  if (typeof value !== "string" || value.trim().toLowerCase() !== "write-all") return { permissions: "limited" };
+  const permissionsLine = lineOf(inJob ? ["jobs", id, "permissions"] : ["permissions"]);
+  return { permissions: "write-all", ...(permissionsLine !== undefined ? { permissionsLine } : {}) };
+}
+
+/** Full commit SHA or image digest. A local action (`./…`) is part of the checked-out repository. */
+function isPinned(uses: string): boolean {
+  if (/^\.\.?\//.test(uses)) return true;
+  const ref = uses.slice(uses.lastIndexOf("@") + 1);
+  return /^docker:/i.test(uses) ? /^sha256:[0-9a-f]{64}$/i.test(ref) : /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(ref);
 }
 
 /** The contents of every `${{ … }}`, with `a['b']` written as `a.b`. Linear: stops at the first unclosed one. */

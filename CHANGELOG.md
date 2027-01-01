@@ -8,6 +8,9 @@ changes; they are called out under **Changed** or **Removed**.
 ## [Unreleased]
 
 ### Added
+- **MCP-12 now checks permissions and pinning (TS-11b).** In jobs that run a known AI-agent action: no `permissions`, or
+  `write-all`, is High; an action or `docker://` image not pinned to a full commit SHA or digest is Medium.
+  **Workflows that were clean before can now fail a gate.**
 - **`scan --format markdown` (TS-12).** Prints a summary to post as a pull request comment: at most
   65,000 characters, with a notice when findings are cut. Text from scanned files is shown as code, so
   it can't add links or mentions, and recognisable secrets are masked.

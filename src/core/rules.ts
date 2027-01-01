@@ -832,15 +832,17 @@ const instructionPoisoning: Rule = {
 
 const codeList = (values: readonly string[]) => values.map((v) => `\`${printable(v)}\``).join(", ");
 
+const MAX_LISTED_ACTIONS = 5;
+
 const unsafeAgentWorkflow: Rule = {
   id: "MCP-12",
   severity: "critical",
   title: "Unsafe AI-agent GitHub Actions workflow",
   description:
-    "A GitHub Actions job runs an AI agent on text that people without write access can send, such as an issue or pull request title. Reported when such an event starts a job that uses secrets, or when that text is pasted into the agent's prompt or a shell script with `${{ … }}`. An attacker can then make the agent or the script leak the job's secrets.",
+    "A GitHub Actions job runs an AI agent on text that people without write access can send, such as an issue or pull request title. Reported when such an event starts a job that uses secrets, or when that text is pasted into the agent's prompt or a shell script with `${{ … }}`. An attacker can then make the agent or the script leak the job's secrets. The same jobs are also checked for a `GITHUB_TOKEN` with no stated or `write-all` permissions (High), and for actions not pinned to a full commit SHA (Medium).",
   remediation:
-    "Run the agent on `pull_request`, which gives forks no secrets, or start it by hand (`workflow_dispatch`). Pass event text to scripts through `env` and use it as `\"$NAME\"`, and keep it out of prompts. If the event is needed, let only people with write access start the job, then record that decision as a suppression.",
-  owasp: { mcp: ["MCP06:2025", "MCP05:2025", "MCP01:2025"], asi: ["ASI01", "ASI03", "ASI05"], llm: ["LLM01:2025", "LLM02:2025"] },
+    "Run the agent on `pull_request`, which gives forks no secrets, or start it by hand (`workflow_dispatch`). Pass event text to scripts through `env` and use it as `\"$NAME\"`, and keep it out of prompts. If the event is needed, let only people with write access start the job, then record that decision as a suppression. Set `permissions:` to only what the job needs, such as `contents: read`, and pin every action to a full commit SHA.",
+  owasp: { mcp: ["MCP06:2025", "MCP05:2025", "MCP01:2025", "MCP02:2025", "MCP04:2025"], asi: ["ASI01", "ASI03", "ASI05", "ASI04"], llm: ["LLM01:2025", "LLM02:2025", "LLM06:2025", "LLM03:2025"] },
   cwe: "CWE-829",
   check: () => [],
   checkWorkflow({ untrustedTriggers, jobs }) {
@@ -856,6 +858,27 @@ const unsafeAgentWorkflow: Rule = {
           ...(job.line !== undefined ? { line: job.line } : {}),
           title: "AI agent with secrets on an untrusted trigger",
           detail: `Job ${name} runs ${codeList(job.agents)} on ${codeList(untrustedTriggers)}, which people without write access can trigger, and uses secrets: ${codeList(job.secrets)}.`,
+        });
+      }
+      if (job.permissions !== "limited") {
+        const line = job.permissionsLine ?? job.line;
+        drafts.push({
+          ...(line !== undefined ? { line } : {}),
+          severity: "high",
+          title: job.permissions === "missing" ? "AI-agent job without stated permissions" : "AI-agent job with write-all permissions",
+          detail:
+            job.permissions === "missing"
+              ? `Job ${name} runs ${codeList(job.agents)} without \`permissions\`, so its \`GITHUB_TOKEN\` gets the repository's default, which can be write access to everything.`
+              : `Job ${name} runs ${codeList(job.agents)} with \`permissions: write-all\`, so its \`GITHUB_TOKEN\` can change everything in the repository.`,
+        });
+      }
+      if (job.unpinned.length > 0) {
+        const more = job.unpinned.length - MAX_LISTED_ACTIONS;
+        drafts.push({
+          ...(job.unpinnedLine !== undefined ? { line: job.unpinnedLine } : {}),
+          severity: "medium",
+          title: "Unpinned action in an AI-agent job",
+          detail: `Job ${name} runs ${redactSecrets(codeList(job.unpinned.slice(0, MAX_LISTED_ACTIONS)))}${more > 0 ? ` and ${more} more` : ""} without a full commit SHA or image digest, so the code can change without a change to the workflow.`,
         });
       }
       return drafts;
