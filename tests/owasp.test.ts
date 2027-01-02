@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { discover } from "../src/core/discovery.js";
 import { OWASP_CATALOG, owaspIds, owaspLabels, type OwaspMapping, type OwaspTaxonomy } from "../src/core/owasp.js";
-import { RULES, runRules } from "../src/core/rules.js";
+import { RULES, getRule, runRules } from "../src/core/rules.js";
 import { RULE_HELP_URI, toSarif } from "../src/core/scorer.js";
 import * as publicApi from "../src/index.js";
 
@@ -100,7 +100,7 @@ describe("SARIF reportingDescriptor OWASP metadata", () => {
 
   it("gives every descriptor an absolute https helpUri", () => {
     for (const d of descriptors) {
-      expect(d.helpUri).toBe(RULE_HELP_URI);
+      expect(d.helpUri).toBe(getRule(d.id)?.helpUri ?? RULE_HELP_URI); // pages: rule-pages.test.ts
       expect(new URL(d.helpUri).protocol).toBe("https:");
     }
   });

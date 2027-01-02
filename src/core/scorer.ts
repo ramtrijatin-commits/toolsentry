@@ -121,7 +121,7 @@ function toUri(source: string, baseDir: string): string {
   return (rel.startsWith("..") ? source : rel).split(sep).join("/");
 }
 
-/** Rule reference shown by SARIF viewers (GitHub code scanning "Show more"). */
+/** Shown by SARIF viewers (GitHub code scanning "Show more") for rules without a page of their own. */
 export const RULE_HELP_URI = "https://github.com/ramtrijatin-commits/toolsentry/blob/main/README.md#2-assess";
 
 function sarifRule(rule: Rule) {
@@ -134,7 +134,7 @@ function sarifRule(rule: Rule) {
       text: `${rule.description}\n\nRemediation: ${rule.remediation}`,
       markdown: `${rule.description}\n\n**Remediation:** ${rule.remediation}\n\n_Mappings:_ ${[...owaspLabels(rule.owasp), rule.cwe].join(", ")}`,
     },
-    helpUri: RULE_HELP_URI,
+    helpUri: rule.helpUri ?? RULE_HELP_URI,
     defaultConfiguration: { level: SARIF_LEVEL[rule.severity] },
     properties: {
       "security-severity": SECURITY_SEVERITY[rule.severity],
