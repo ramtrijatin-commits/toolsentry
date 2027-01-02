@@ -7,6 +7,22 @@ changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
+**Before you upgrade: a project that passed with 0.1.0 can now fail.** The library API also has one
+breaking change.
+
+- **More findings.** Seven new detection rules (MCP-09 to MCP-15) also read agent settings, skills,
+  instruction files and GitHub Actions workflows. MCP-01 compares tools across servers, and MCP-05,
+  MCP-06 and MCP-07 see packages behind wrappers such as `sh -c`. To adopt this step by step, run once
+  without `--fail-on`, then fix each finding, add a suppression with a reason, or disable a rule in
+  `toolsentry.config.json`.
+- **More scans exit `2`.** That now includes an agent settings file that can't be parsed, an instruction
+  file that is binary or larger than 1 MiB, and a workflow that names a known AI-agent action but can't
+  be parsed.
+- **`start` listens on `127.0.0.1` only.** Use `--host 0.0.0.0` to accept other machines.
+- **Library API:** `Rule.owasp` is an object instead of an array of strings.
+
 ### Added
 - **`scan --format markdown` (TS-12).** Prints a summary to post as a pull request comment: at most
   65,000 characters, with a notice when findings are cut. Text from scanned files is shown as code, so
@@ -63,9 +79,9 @@ changes; they are called out under **Changed** or **Removed**.
 - **Try-it-now examples in the npm package (TS-47).** `examples/vulnerable/mcp.json`,
   `examples/hardened/mcp.json` and `examples/poisoned-tools-list.json` now ship with the package,
   and `toolsentry --help` / `toolsentry scan --help` end with an **Examples** section that prints
-  their full install path, so you can see every rule fire without cloning the repository.
-- **OWASP Agentic (ASI01–ASI10) and OWASP MCP Top 10 mapping on every rule (TS-04).** Each rule
-  maps to at least one OWASP Top 10 for Agentic Applications 2026 entry, and where it fits to the
+  their full install path, so you can see MCP-01 to MCP-08, MCP-13 and MCP-14 fire without cloning the repository.
+- **OWASP Agentic (ASI01–ASI10) and OWASP MCP Top 10 mapping on every rule (TS-04).** Each detection
+  rule maps to at least one OWASP Top 10 for Agentic Applications 2026 entry, and where it fits to the
   OWASP MCP Top 10 (beta) and the LLM Top 10 2025. SARIF rules carry the IDs in `properties.tags`
   and a `helpUri`; the README rule table has a column per list. The catalogue is exported as
   `OWASP_CATALOG`.
@@ -167,5 +183,6 @@ relative to npm.
   never its value. Library users: `config` is replaced by `getConfig()`, which validates on
   first use instead of at import (#18).
 
-[Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/commits/main
+[Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ramtrijatin-commits/toolsentry/compare/e9946a9...v0.2.0
 [0.1.0]: https://github.com/ramtrijatin-commits/toolsentry/commits/main

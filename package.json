@@ -1,6 +1,6 @@
 {
   "name": "toolsentry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open-source, shift-left security scanner for MCP servers and AI agent configs: discover, assess, and gate in CI (SARIF for GitHub Code Scanning).",
   "type": "module",
   "license": "AGPL-3.0-only",

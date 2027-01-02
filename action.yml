@@ -44,7 +44,7 @@ runs:
       run: |
         dir="$(mktemp -d "$RUNNER_TEMP/toolsentry.XXXXXX")"
         cd "$dir"
-        npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund toolsentry@0.1.0
+        npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund toolsentry@0.2.0
         echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
     # Inputs arrive as environment variables, never as expressions inside the script, so
