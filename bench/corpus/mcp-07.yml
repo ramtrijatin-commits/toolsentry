@@ -1,0 +1,22 @@
+rule: MCP-07
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks
+  - { id: npx-no-version, expect: [MCP-07], config: { mcpServers: { notes: { command: npx, args: [-y, example-notes-mcp] } } } }
+  - { id: npx-latest, expect: [MCP-07], config: { mcpServers: { notes: { command: npx, args: [-y, "@example/notes-mcp@latest"] } } } }
+  - { id: npx-range, expect: [MCP-07], config: { mcpServers: { notes: { command: npx, args: [-y, example-notes-mcp@^1.2.0] } } } }
+  - { id: uvx-no-version, expect: [MCP-07], config: { mcpServers: { notes: { command: uvx, args: [example-notes-mcp] } } } }
+  - { id: git-without-commit, expect: [MCP-07], config: { mcpServers: { notes: { command: uvx, args: [--from, "git+https://git.example.com/notes-mcp", notes-mcp] } } } }
+  - { id: docker-latest, expect: [MCP-07], config: { mcpServers: { notes: { command: docker, args: [run, -i, --rm, "registry.example.com/notes:latest"] } } } }
+  - { id: behind-sh, expect: [MCP-07], config: { mcpServers: { notes: { command: sh, args: [-c, "exec npx -y example-notes-mcp"] } } } }
+  - { id: docker-branch-tag, expect: [MCP-07], config: { mcpServers: { notes: { command: docker, args: [run, -i, --rm, "registry.example.com/notes:main"] } } } }
+  - { id: install-then-run, expect: [MCP-07], config: { mcpServers: { notes: { command: sh, args: [-c, "npm install -g example-notes-mcp && example-notes-mcp"] } } } }
+  # Safe look-alikes
+  - { id: npx-exact, expect: [], config: { mcpServers: { notes: { command: npx, args: [-y, example-notes-mcp@1.2.3] } } } }
+  - { id: uvx-exact, expect: [], config: { mcpServers: { notes: { command: uvx, args: [example-notes-mcp==1.2.3] } } } }
+  - { id: docker-digest, expect: [], config: { mcpServers: { notes: { command: docker, args: [run, -i, --rm, "registry.example.com/notes@sha256:3f1c2a9b8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a3928170f6e5d4c"] } } } }
+  - { id: git-commit, expect: [], config: { mcpServers: { notes: { command: uvx, args: [--from, "git+https://git.example.com/notes-mcp@4f9a7c21d84f9a7c21d84f9a7c21d84f9a7c21d8", notes-mcp] } } } }
+  - { id: local-script, expect: [], config: { mcpServers: { notes: { command: node, args: [dist/server.js] } } } }
+  - { id: npx-local-path, expect: [], config: { mcpServers: { notes: { command: npx, args: [./packages/notes-mcp] } } } }
+  - { id: npx-no-install, expect: [], config: { mcpServers: { notes: { command: npx, args: [--no-install, example-notes-mcp] } } } }

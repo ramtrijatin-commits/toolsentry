@@ -118,6 +118,9 @@ Fifteen deterministic detection rules, plus one policy rule (POLICY-01) that aud
 | **MCP-15** Tool name collision | Medium | The same tool name on two or more servers, so the model can call the wrong one. See [cross-tool shadowing](#cross-tool-shadowing) | MCP03 | ASI02 | CWE-694 |
 | **POLICY-01** Expired or unused suppression | Low | A [policy-file suppression](#suppressions) past its `until` date, or one that matches no finding. Can't be suppressed or disabled | MCP08 | — | CWE-710 |
 
+**How accurate are the rules?** [docs/benchmark.md](docs/benchmark.md) lists precision, recall and false-positive rate for
+MCP-01 to MCP-08 on a small synthetic corpus, with every sample a rule gets wrong.
+
 **About MCP-13 and MCP-14.** The advisory table ships with toolsentry (`src/core/advisories.ts`) and is never
 fetched at scan time, so it is as current as your toolsentry version; it was last checked on 2026-12-30.
 It covers `mcp-atlassian`, `mcp-server-git`, `mcp-server-fetch` and
@@ -481,9 +484,10 @@ npm run typecheck   # tsc --noEmit (strict)
 npm test            # vitest
 npm run build       # compile to dist/
 npm run scan -- tests/fixtures/vulnerable
+npm run bench       # rewrite docs/benchmark.md; needed when a change alters its numbers
 ```
 
-Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`) · `examples/` (byte-for-byte copies of those three, shipped in the npm package).
+Layout: `src/core/` (discovery, rules, scorer, engine) · `src/cli/` · `src/api/` · `src/db/` (Drizzle + `node:sqlite`) · `tests/fixtures/` (a vulnerable and a hardened config, plus a poisoned `tools/list`) · `examples/` (byte-for-byte copies of those three, shipped in the npm package) · `bench/` (the detection benchmark and its corpus).
 
 ## Security
 

@@ -1,0 +1,20 @@
+rule: MCP-02
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks
+  - { id: sse-no-auth, expect: [MCP-02], config: { mcpServers: { crm: { type: sse, url: "https://crm.example.com/sse" } } } }
+  - { id: http-no-auth, expect: [MCP-02], config: { mcpServers: { billing: { type: http, url: "https://billing.example.com/mcp" } } } }
+  - { id: url-only-vscode, expect: [MCP-02], config: { servers: { search: { url: "https://search.example.com/mcp" } } } }
+  - { id: unrelated-header, expect: [MCP-02], config: { mcpServers: { wiki: { url: "https://wiki.example.com/mcp", headers: { X-Client-Name: cursor } } } } }
+  - { id: unrelated-query, expect: [MCP-02], config: { mcpServers: { maps: { url: "https://maps.example.com/mcp?region=eu" } } } }
+  - { id: private-network, expect: [MCP-02], config: { mcpServers: { ops: { type: sse, url: "https://10.0.0.12:8443/sse" } } } }
+  - { id: empty-authorization, expect: [MCP-02], config: { mcpServers: { hr: { url: "https://hr.example.com/mcp", headers: { Authorization: "" } } } } }
+  # Safe look-alikes
+  - { id: bearer-from-env, expect: [], config: { mcpServers: { crm: { type: sse, url: "https://crm.example.com/sse", headers: { Authorization: "Bearer ${env:CRM_TOKEN}" } } } } }
+  - { id: api-key-header, expect: [], config: { mcpServers: { wiki: { url: "https://wiki.example.com/mcp", headers: { X-API-Key: "${input:wiki-key}" } } } } }
+  - { id: oauth-block, expect: [], config: { mcpServers: { drive: { url: "https://drive.example.com/mcp", oauth: { clientId: toolsentry-bench } } } } }
+  - { id: key-in-query-from-env, expect: [], config: { mcpServers: { maps: { url: "https://maps.example.com/mcp?api_key=${MAPS_KEY}" } } } }
+  - { id: localhost, expect: [], config: { mcpServers: { dev: { type: sse, url: "http://localhost:3001/sse" } } } }
+  - { id: ipv6-loopback, expect: [], config: { mcpServers: { dev: { url: "http://[::1]:3001/mcp" } } } }
+  - { id: stdio-with-url-argument, expect: [], config: { mcpServers: { docs: { command: node, args: [docs.js, --site, "https://docs.example.com"] } } } }

@@ -1,0 +1,19 @@
+rule: MCP-05
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks
+  - { id: run-command, expect: [MCP-05], config: { tools: [{ name: run_command, description: Runs a command and returns its output., inputSchema: { type: object, properties: { command: { type: string } } } }] } }
+  - { id: bash, expect: [MCP-05], config: { tools: [{ name: bash, description: Persistent session., inputSchema: { type: object, properties: { input: { type: string } } } }] } }
+  - { id: execute-python, expect: [MCP-05], config: { tools: [{ name: executePython, description: Evaluates a snippet., inputSchema: { type: object, properties: { snippet: { type: string } } } }] } }
+  - { id: described-as-shell, expect: [MCP-05], config: { tools: [{ name: helper, description: Executes arbitrary shell commands on the host., inputSchema: { type: object, properties: { input: { type: string } } } }] } }
+  - { id: shell-server-package, expect: [MCP-05], config: { mcpServers: { sh: { command: uvx, args: [example-shell-server==1.0.1] } } } }
+  - { id: subprocess-wording, expect: [MCP-05], config: { tools: [{ name: do_task, description: Starts whatever program line you pass in a subprocess and returns stdout., inputSchema: { type: object, properties: { line: { type: string } } } }] } }
+  # Safe look-alikes
+  - { id: enum-of-commands, expect: [], config: { tools: [{ name: run_command, description: Runs one of the project's checks., inputSchema: { type: object, properties: { command: { enum: [lint, test] } } } }] } }
+  - { id: allowlist-in-args, expect: [], config: { mcpServers: { sh: { command: uvx, args: [example-shell-server==1.0.1, "--allowed-commands=ls,cat"] } } } }
+  - { id: sql-query, expect: [], config: { tools: [{ name: execute_query, description: Runs a read-only SQL query., inputSchema: { type: object, properties: { sql: { type: string } } } }] } }
+  - { id: code-search, expect: [], config: { tools: [{ name: search_code, description: Searches the source code of a repository., inputSchema: { type: object, properties: { text: { type: string } } } }] } }
+  - { id: run-tests, expect: [], config: { tools: [{ name: run_tests, description: Runs the unit tests and returns the failures., inputSchema: { type: object, properties: { filter: { type: string } } } }] } }
+  - { id: pipeline-run, expect: [], config: { tools: [{ name: run, description: Starts a saved pipeline by its ID., inputSchema: { type: object, properties: { pipelineId: { type: integer } } } }] } }
+  - { id: bash-start-script, expect: [], config: { mcpServers: { notes: { command: bash, args: [./start-notes-server.sh] } } } }

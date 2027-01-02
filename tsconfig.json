@@ -28,6 +28,6 @@
     "outDir": "dist",
     "rootDir": "."
   },
-  "include": ["src", "ee", "tests"],
+  "include": ["src", "ee", "tests", "bench"],
   "exclude": ["node_modules", "dist"]
 }

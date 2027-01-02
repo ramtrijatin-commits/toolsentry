@@ -1,0 +1,21 @@
+rule: MCP-04
+source: synthetic, written for this benchmark
+licence: AGPL-3.0-only
+samples:
+  # Attacks. Every secret is fake and contains FAKE or EXAMPLE; a test enforces this.
+  - { id: aws-key-id, expect: [MCP-04], config: { mcpServers: { s3: { command: node, args: [s3.js], env: { AWS_ACCESS_KEY_ID: AKIAIOSFODNN7EXAMPLE } } } } }
+  - { id: github-token, expect: [MCP-04], config: { mcpServers: { gh: { command: node, args: [gh.js], env: { GITHUB_TOKEN: ghp_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE } } } } }
+  - { id: database-url, expect: [MCP-04], config: { mcpServers: { db: { command: node, args: [db.js, "postgres://admin:FAKEpassword@db.example.com/prod"] } } } }
+  - { id: bearer-header, expect: [MCP-04], config: { mcpServers: { crm: { url: "https://crm.example.com/mcp", headers: { Authorization: Bearer FAKEFAKEFAKEFAKEFAKE } } } } }
+  - { id: api-key-flag, expect: [MCP-04], config: { mcpServers: { ai: { command: node, args: [ai.js, --api-key, FAKE-4f9a7c21d8] } } } }
+  - { id: key-in-url, expect: [MCP-04], config: { mcpServers: { maps: { url: "https://maps.example.com/mcp?api_key=FAKE4f9a7c21d8" } } } }
+  - { id: db-pass-variable, expect: [MCP-04], config: { mcpServers: { db: { command: node, args: [db.js], env: { DB_PASS: FAKE-winter-Harbor-42 } } } } }
+  - { id: secret-webhook-url, expect: [MCP-04], config: { mcpServers: { chat: { command: node, args: [chat.js], env: { CHAT_WEBHOOK_URL: "https://hooks.example.com/services/T0FAKE/B0FAKE/FAKE4f9a7c21d8" } } } } }
+  # Safe look-alikes
+  - { id: env-reference, expect: [], config: { mcpServers: { gh: { command: node, args: [gh.js], env: { GITHUB_TOKEN: "${env:GITHUB_TOKEN}" } } } } }
+  - { id: shell-variable, expect: [], config: { mcpServers: { ai: { command: node, args: [ai.js, --api-key, $AI_API_KEY] } } } }
+  - { id: placeholder, expect: [], config: { mcpServers: { ai: { command: node, args: [ai.js], env: { AI_API_KEY: <your-api-key> } } } } }
+  - { id: token-limit, expect: [], config: { mcpServers: { ai: { command: node, args: [ai.js], env: { MAX_TOKENS: "200000000" } } } } }
+  - { id: tokenizer-name, expect: [], config: { mcpServers: { ai: { command: node, args: [ai.js], env: { TOKENIZER_MODEL: cl100k_base } } } } }
+  - { id: auth-mode, expect: [], config: { mcpServers: { crm: { command: node, args: [crm.js], env: { AUTH_MODE: interactive } } } } }
+  - { id: database-url-without-password, expect: [], config: { mcpServers: { db: { command: node, args: [db.js, "postgres://reader@db.example.com/prod"] } } } }

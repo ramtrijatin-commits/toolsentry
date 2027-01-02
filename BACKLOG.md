@@ -300,7 +300,7 @@ the 2026 static attack surface.
   CLAUDE.md (like this repo's) → no finding; symlinks pointing outside the scan root are not followed.
 
 ### TS-10b · Code and secret exfiltration steps in skills (MCP-11)
-- **Priority:** P1 · **Status:** in-progress (#55) · **Depends on:** TS-10a
+- **Priority:** P1 · **Status:** done (#55) · **Depends on:** TS-10a
 - Split from TS-10 to keep each PR near 400 lines; the scope is Muse's amendment, unchanged.
 - **Amendment 2026-12-17 (Muse, issue #31): dangerous imperatives in skills.** Also detect
   instructions in skills/instruction files that move code or secrets off the machine: adding a
@@ -315,7 +315,7 @@ the 2026 static attack surface.
     IOCs from it may be shipped until a primary source is linked.
 
 ### TS-11a · Unsafe AI-agent GitHub Actions workflows: untrusted triggers and prompt injection (MCP-12)
-- **Priority:** P1 · **Status:** in-progress (#54) · **Depends on:** TS-04
+- **Priority:** P1 · **Status:** done (#54) · **Depends on:** TS-04
 - **Rationale:** "Comment and Control" (2026): PR/issue text hijacked agent actions into leaking secrets.
 - **Scope:** parse `.github/workflows/*.y{a,}ml`; for jobs using a listed AI-agent action: untrusted
   trigger (`pull_request_target`, `issues`, `issue_comment`, `discussion*`) + secrets → Critical;
@@ -333,25 +333,33 @@ the 2026 static attack surface.
 - **Acceptance criteria:** a `pull_request`-triggered, SHA-pinned, read-only agent workflow is clean.
 
 ### TS-12 · `--format markdown` summary for PR comments
-- **Priority:** P2 · **Status:** in-progress (#56)
+- **Priority:** P2 · **Status:** done (#56)
 - **Files touched:** `src/cli/report.ts`, `src/cli/index.ts`, tests, `README.md`.
 - **Acceptance criteria:** output ≤ 65 000 chars (GitHub comment limit) with truncation notice;
   secrets never appear (uses `redact()`); snapshot test.
 
-### TS-33 · Public detection benchmark (`npm run bench`)
-- **Priority:** P1 · **Status:** ready · **Depends on:** TS-04
+### TS-33a · Public detection benchmark (`npm run bench`): harness and MCP-01 to MCP-08
+- **Priority:** P1 · **Status:** in-progress (#62) · **Depends on:** TS-04
 - **Rationale:** in a crowded market, published precision/recall per rule is the credibility
   differentiator for a deterministic scanner.
 - **Scope:** `bench/corpus/` of labelled configs and tool definitions (`expect: [rule IDs]`),
-  covering every rule with true positives, realistic safe look-alikes, and 2026 attack patterns
+  covering MCP-01 to MCP-08 with true positives, realistic safe look-alikes, and 2026 attack patterns
   from `docs/threat-landscape.md`. Only synthetic samples or samples under a licence that allows
   redistribution (record the source and licence per sample). `bench/run.ts` scans the corpus and
   writes per-rule precision, recall and false-positive rate to `docs/benchmark.md`.
 - **Files touched:** new `bench/` (corpus, `run.ts`), `package.json` (`bench` script),
   new `docs/benchmark.md`, `README.md` (link), tests for the scorer of the benchmark.
-- **Acceptance criteria:** ≥ 5 positive and ≥ 5 negative samples per rule; `npm run bench` is
+- **Acceptance criteria:** ≥ 5 positive and ≥ 5 negative samples per covered rule; `npm run bench` is
   deterministic (same output twice, byte-identical); a test fails if any rule's recall on the corpus
   drops below its committed baseline; no sample contains a real secret (all match the test FAKE patterns).
+
+### TS-33b · Detection benchmark: MCP-09 to MCP-15
+- **Priority:** P1 · **Status:** ready · **Depends on:** TS-33a, TS-11b
+- Split from TS-33 to keep each PR near 400 lines; together the two cover TS-33's scope, unchanged.
+- **Scope:** samples for the remaining rules, including agent settings, instruction files and
+  workflows, which the harness must scan as files at their real paths.
+- **Files touched:** `bench/`, `docs/benchmark.md`, tests.
+- **Acceptance criteria:** as TS-33a, for every rule; a test fails if a rule has no samples.
 
 ### TS-34 · Rule reference pages (`docs/rules/MCP-xx.md`)
 - **Priority:** P2 · **Status:** ready · **Depends on:** TS-04
