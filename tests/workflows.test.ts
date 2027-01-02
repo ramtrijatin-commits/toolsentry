@@ -27,9 +27,10 @@ function project(name: string, files: Record<string, string>): string {
 }
 
 const scan = (text: string) => runRules(discoverFromText(text, "w.yml"));
-/** One agent job; `step` lines are added to the agent step, `job` lines to the job. */
-const workflow = ({ on = "issues", step = "", job = "", uses = "openai/codex-action@v1", top = "" }) =>
-  `${top}on: ${on}\njobs:\n  a:\n${job}    steps:\n      - uses: ${uses}\n${step}`;
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+/** One agent job, pinned and read-only by default; `step` lines are added to the agent step, `job` lines to the job. */
+const workflow = ({ on = "issues", step = "", job = "", uses = `openai/codex-action@${SHA}`, top = "", end = "permissions: { contents: read }\n" }) =>
+  `${top}on: ${on}\njobs:\n  a:\n${job}    steps:\n      - uses: ${uses}\n${step}${end}`;
 const prompt = (text: string) => scan(workflow({ on: "push", step: `        with:\n          prompt: "${text}"\n` }));
 const KEY = "        with:\n          openai-api-key: ${{ secrets.OPENAI_API_KEY }}\n";
 
@@ -40,6 +41,10 @@ describe("MCP-12 fixtures", () => {
       ["MCP-12", "critical", ".github/workflows/triage.yml", 9, "Job `triage` runs `anthropics/claude-code-action` on `issues`, `issue_comment`, which people without write access can trigger, and uses secrets: `ANTHROPIC_API_KEY`."],
       ["MCP-12", "critical", ".github/workflows/triage.yml", 14, 'Job `triage` pastes `github.event.issue.title`, `github.event.issue.body` into the "prompt" input of anthropics/claude-code-action.'],
       ["MCP-12", "critical", ".github/workflows/triage.yml", 22, "Job `shell` pastes `github.event.issue.title` into a run script."],
+      ["MCP-12", "high", ".github/workflows/triage.yml", 9, "Job `triage` runs `anthropics/claude-code-action` without `permissions`, so its `GITHUB_TOKEN` gets the repository's default, which can be write access to everything."],
+      ["MCP-12", "high", ".github/workflows/triage.yml", 18, "Job `shell` runs `google-github-actions/run-gemini-cli` without `permissions`, so its `GITHUB_TOKEN` gets the repository's default, which can be write access to everything."],
+      ["MCP-12", "medium", ".github/workflows/triage.yml", 11, "Job `triage` runs `anthropics/claude-code-action@v1` without a full commit SHA or image digest, so the code can change without a change to the workflow."],
+      ["MCP-12", "medium", ".github/workflows/triage.yml", 23, "Job `shell` runs `Google-GitHub-Actions/run-gemini-cli@v0` without a full commit SHA or image digest, so the code can change without a change to the workflow."],
     ]);
     expect(result.inventory).toMatchObject({ serverCount: 0, workflowCount: 1, errors: [] });
   });
@@ -81,7 +86,7 @@ describe("MCP-12 triggers and secrets", () => {
 
   it("matches every listed action, in any case and with a sub-path, and nothing similar", () => {
     for (const action of AI_AGENT_ACTIONS) {
-      expect(scan(workflow({ uses: `${action.toUpperCase()}/sub@main`, step: KEY })), action).toHaveLength(1);
+      expect(scan(workflow({ uses: `${action.toUpperCase()}/sub@${SHA}`, step: KEY })), action).toHaveLength(1);
     }
     for (const uses of ["openai/codex-action-docs@v1", "./openai/codex-action", "actions/checkout@v4"]) {
       expect(scan(workflow({ uses, step: KEY })), uses).toEqual([]);
@@ -89,7 +94,7 @@ describe("MCP-12 triggers and secrets", () => {
   });
 
   it("finds steps and triggers behind anchors", () => {
-    const text = `x: &s\n  - uses: openai/codex-action@v1\n    env: { K: "\${{ secrets.K }}" }\non: issues\njobs:\n  a: { steps: *s }\n  b: { steps: *s }\n`;
+    const text = `x: &s\n  - uses: openai/codex-action@${SHA}\n    env: { K: "\${{ secrets.K }}" }\non: issues\njobs:\n  a: { steps: *s }\n  b: { steps: *s }\npermissions: read-all\n`;
     expect(scan(text).map((f) => f.line)).toEqual([6, 7]);
   });
 });
@@ -117,6 +122,67 @@ describe("MCP-12 pasted event text", () => {
     expect(scan(workflow({ top, step }))).toHaveLength(1);
     expect(scan(workflow({ top, step: `        env: { T: fixed }\n${step}` }))).toEqual([]);
     expect(scan(workflow({ step: "        with:\n          branch: ${{ github.head_ref }}\n" }))).toEqual([]);
+  });
+});
+
+describe("MCP-12 permissions and pinning", () => {
+  const brief = (text: string) => scan(text).map((f) => [f.severity, f.line]);
+
+  it("reports write-all and a tag in a fixture with a safe trigger, and nothing in its narrowed job", async () => {
+    const { findings } = await new Engine().scan(project("permissive", { "review.yml": "permissive.yml" }));
+    expect(findings.map((f) => [f.ruleId, f.severity, f.line, f.detail])).toEqual([
+      ["MCP-12", "high", 4, "Job `inherits` runs `openai/codex-action` with `permissions: write-all`, so its `GITHUB_TOKEN` can change everything in the repository."],
+      ["MCP-12", "medium", 9, "Job `inherits` runs `actions/checkout@v4` without a full commit SHA or image digest, so the code can change without a change to the workflow."],
+    ]);
+  });
+
+  it.each(["", "permissions:\n", "permissions: ~\n"])("no permissions (%j) is High on the job", (end) => {
+    expect(brief(workflow({ end }))).toEqual([["high", 4]]);
+  });
+
+  it.each(["write-all", '"write-all"', "Write-All", "' write-all '"])("permissions: %s is High on its own line, at either level", (value) => {
+    expect(brief(workflow({ end: `permissions: ${value}\n` }))).toEqual([["high", 6]]);
+    expect(brief(workflow({ job: `    permissions: ${value}\n` }))).toEqual([["high", 4]]);
+  });
+
+  it.each(["{}", "read-all", "{ contents: read, pull-requests: write }"])("permissions: %s is clean, and replaces the workflow's in a job", (value) => {
+    expect(scan(workflow({ end: `permissions: ${value}\n` }))).toEqual([]);
+    expect(scan(workflow({ job: `    permissions: ${value}\n`, end: "permissions: write-all\n" }))).toEqual([]);
+  });
+
+  it.each(["@v1", "@main", "", "@", "@0123456", `@${SHA}0`, `@v1-${SHA}`, `@${SHA}@v1`])("openai/codex-action%s is an unpinned Medium", (ref) => {
+    expect(brief(workflow({ uses: `"openai/codex-action${ref}"` }))).toEqual([["medium", 5]]);
+  });
+
+  it("accepts an upper-case SHA and a trailing comment", () => {
+    expect(scan(workflow({ uses: `openai/codex-action@${SHA.toUpperCase()} # v1` }))).toEqual([]);
+  });
+
+  it("checks the other actions of the job, and only jobs that run an agent", () => {
+    const steps = (...uses: string[]) => uses.map((u) => `      - uses: ${u}\n`).join("");
+    expect(brief(workflow({ step: steps("./local", `docker://a@sha256:${"0".repeat(64)}`, `a/b@${SHA}`) }))).toEqual([]);
+    for (const uses of ["docker://alpine:3", `docker://alpine:${SHA}`, `docker://a@${SHA}`, "a/b@v1"]) {
+      expect(brief(workflow({ step: steps(uses) })), uses).toEqual([["medium", 6]]);
+    }
+    const plain = "  build:\n    permissions: write-all\n    steps:\n      - uses: actions/checkout@v4\n";
+    expect(scan(workflow({ end: `${plain}permissions: read-all\n` }))).toEqual([]);
+  });
+
+  it("names each action once, lists at most five, and masks secrets", () => {
+    const step = ["a/b@v1", "a/b@v1", "a/c@v1", "a/d@v1", "a/e@v1", "a/f@v1", "a/g@v1"].map((u) => `      - uses: ${u}\n`).join("");
+    expect(scan(workflow({ step }))[0]?.detail).toContain("runs `a/b@v1`, `a/c@v1`, `a/d@v1`, `a/e@v1`, `a/f@v1` and 1 more without");
+    const secret = `ghp_${"FAKE".repeat(9)}`;
+    expect(scan(workflow({ step: `      - uses: a/b@${secret}\n` }))[0]?.detail).not.toContain(secret);
+  });
+
+  it.each(["@", "a@", "0", "docker:", "sha256:", "./", " "])("handles a 100 KB uses: made of %j in under 50 ms", (unit) => {
+    const text = JSON.stringify({ jobs: { a: { steps: [{ uses: `openai/codex-action@${SHA}` }, { uses: `x${unit.repeat(Math.ceil(100_000 / unit.length))}x` }] } } });
+    const times = [0, 1, 2].map(() => {
+      const start = performance.now();
+      scan(text);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(50);
   });
 });
 
@@ -196,6 +262,6 @@ describe("MCP-12 input handling", () => {
     expect((await new Engine().scan(fixture("unsafe.yml"), { suppressions })).score).toBe(100);
     const run = toSarif(runRules(discover(fixture("unsafe.yml")))).runs[0]!;
     expect(run.tool.driver.rules.find((r) => r.id === "MCP-12")?.properties.tags).toEqual(expect.arrayContaining(["CWE-829", "MCP06:2025", "ASI01"]));
-    expect(run.results.map((r) => r.locations[0]!.physicalLocation.region.startLine)).toEqual([9, 14, 22]);
+    expect(run.results.map((r) => r.locations[0]!.physicalLocation.region.startLine)).toEqual([9, 14, 22, 9, 18, 11, 23]);
   });
 });
