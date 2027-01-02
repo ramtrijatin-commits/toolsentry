@@ -5,7 +5,7 @@
 
 **Find poisoned tools, leaked keys, and over-privileged MCP servers before your agents ship.**
 
-`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against twelve deterministic rules mapped to the **OWASP Top 10 for LLM Applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
+`toolsentry` is an open-source, shift-left security scanner for **MCP servers and AI agent configs**. It discovers every MCP server your team has wired into Cursor, Claude Desktop, VS Code, Cline, Windsurf, and agent frameworks; assesses each one against fifteen deterministic rules mapped to the **OWASP Top 10s for agentic applications, MCP and LLM applications**; and **gates your CI** with a single exit code and SARIF output for GitHub Code Scanning.
 
 Agent-security platforms such as Akamai Agent Security protect agents at runtime, in production. `toolsentry` works earlier, in the repo and in the pull request, where a fix costs one line of JSON, and it's free, local, and AGPL-licensed.
 
@@ -227,7 +227,7 @@ jobs:
   `pull_request_target` runs with your repository's write token.
 - A pull request can edit the `toolsentry.config.json` it is scanned with. Require a review for that file (for example with `CODEOWNERS`).
 
-Other CI systems: run `npx toolsentry@0.1.0 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
+Other CI systems: run `npx toolsentry@0.1.1 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
 
 ### Pull request comment
 
@@ -402,7 +402,7 @@ visible: human output lists them under **Suppressed**, `--json` keeps them with
 
 Suppressions stay auditable: after `until`, an entry stops applying and is reported as a Low
 **POLICY-01** "Expired suppression" finding; an entry that matches no finding is reported as
-"Unused suppression". (Neither is reported when the scan finds no servers, agent configs or instruction files.) Suppressing a
+"Unused suppression". (Neither is reported when the scan finds no servers, agent configs, instruction files or AI-agent workflows.) Suppressing a
 **Critical** rule prints a warning in human output, so review changes to `suppressions` like code.
 
 ## HTTP API
@@ -411,7 +411,7 @@ Suppressions stay auditable: after `until`, an entry stops applying and is repor
 toolsentry start   # http://127.0.0.1:8080, this machine only
 
 curl localhost:8080/health
-# {"status":"ok","version":"0.1.0"}
+# {"status":"ok","version":"0.1.1"}
 
 # Scan an inline config or a tools/list payload
 curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' \
