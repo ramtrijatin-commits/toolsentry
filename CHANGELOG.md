@@ -7,10 +7,10 @@ changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
-## [0.1.1] - 2027-01-02
+## [0.2.0] - 2027-01-02
 
 **Before you upgrade: a project that passed with 0.1.0 can now fail.** The library API also has one
-breaking change, which a patch version would not normally contain.
+breaking change.
 
 - **More findings.** Seven new detection rules (MCP-09 to MCP-15) also read agent settings, skills,
   instruction files and GitHub Actions workflows. MCP-01 compares tools across servers, and MCP-05,
@@ -183,6 +183,6 @@ relative to npm.
   never its value. Library users: `config` is replaced by `getConfig()`, which validates on
   first use instead of at import (#18).
 
-[Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/ramtrijatin-commits/toolsentry/compare/e9946a9...v0.1.1
+[Unreleased]: https://github.com/ramtrijatin-commits/toolsentry/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ramtrijatin-commits/toolsentry/compare/e9946a9...v0.2.0
 [0.1.0]: https://github.com/ramtrijatin-commits/toolsentry/commits/main

@@ -227,7 +227,7 @@ jobs:
   `pull_request_target` runs with your repository's write token.
 - A pull request can edit the `toolsentry.config.json` it is scanned with. Require a review for that file (for example with `CODEOWNERS`).
 
-Other CI systems: run `npx toolsentry@0.1.1 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
+Other CI systems: run `npx toolsentry@0.2.0 scan . --fail-on high --no-save` on Node.js 24.15+ or 26+.
 
 ### Pull request comment
 
@@ -411,7 +411,7 @@ Suppressions stay auditable: after `until`, an entry stops applying and is repor
 toolsentry start   # http://127.0.0.1:8080, this machine only
 
 curl localhost:8080/health
-# {"status":"ok","version":"0.1.1"}
+# {"status":"ok","version":"0.2.0"}
 
 # Scan an inline config or a tools/list payload
 curl -X POST localhost:8080/v1/scan -H 'content-type: application/json' \
